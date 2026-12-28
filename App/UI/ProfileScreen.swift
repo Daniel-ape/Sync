@@ -14,35 +14,69 @@ struct ProfileMark: View {
     }
 }
 
+/// Who is watching? Profiles on the left, a popular title filling the screen behind them.
 struct ProfileScreen: View {
     @EnvironmentObject private var app: AppModel
+    @Environment(\.horizontalSizeClass) private var width
     @State private var editing: Profile?
+    @State private var backdrop: Title?
     let done: () -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                Text("Välj profil").font(Theme.display(40)).foregroundStyle(Theme.paper)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 20)], spacing: 28) {
-                    ForEach(app.profiles) { p in
-                        Button { app.select(p); done() } label: {
-                            VStack(spacing: 10) {
-                                ProfileMark(profile: p, size: 120)
-                                Text(p.name).font(.headline).foregroundStyle(Theme.paper).lineLimit(1)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu { Button { editing = p } label: { Label("Ändra", systemImage: "pencil") } }
-                    }
+        ZStack(alignment: .bottomTrailing) {
+            Theme.ink.ignoresSafeArea()
+            Picture(address: backdrop?.background).frame(maxWidth: .infinity, maxHeight: .infinity).clipped().ignoresSafeArea()
+            LinearGradient(stops: [.init(color: Theme.ink, location: width == .regular ? 0.22 : 0), .init(color: Theme.ink.opacity(width == .regular ? 0.1 : 0.45), location: 1)], startPoint: .leading, endPoint: .trailing).ignoresSafeArea()
+            if width == .regular, let backdrop {
+                VStack(alignment: .trailing, spacing: 8) {
+                    TitleArt(title: backdrop, size: 40).frame(maxWidth: 320, maxHeight: 130, alignment: .trailing)
+                    Text(backdrop.genres.prefix(3).map { Catalog.swedish[$0] ?? $0 }.joined(separator: " · ")).font(.headline).foregroundStyle(Theme.paper)
                 }
-                Button("Ny profil") { editing = Profile(id: UUID().uuidString, name: "", color: app.profiles.count) }.buttonStyle(MainButton(filled: false))
-                Text("Varje profil har egen lista, historik och Trakt. Håll in en profil för att ändra den.").font(.footnote).foregroundStyle(Theme.dim)
+                .padding(36)
             }
-            .padding(24).padding(.top, 40)
-            .frame(maxWidth: 640)
-            .frame(maxWidth: .infinity)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 26) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Spola").font(Theme.display(44)).foregroundStyle(Theme.accent)
+                        Text("Vem tittar?").font(.title3).foregroundStyle(Theme.paper)
+                    }
+                    ForEach(app.profiles) { p in
+                        HStack(spacing: 12) {
+                            Button { app.select(p); done() } label: {
+                                HStack(spacing: 18) {
+                                    ProfileMark(profile: p, size: 84).clipShape(Circle())
+                                        .overlay { Circle().strokeBorder(Theme.paper.opacity(p.id == app.profile.id ? 1 : 0), lineWidth: 3) }
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(p.name).font(.title2.weight(.bold)).foregroundStyle(Theme.paper).lineLimit(1)
+                                        if p.id == app.profile.id { Text("Tittar nu").font(.subheadline).foregroundStyle(Theme.dim) }
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            Button { editing = p } label: { Image(systemName: "pencil").font(.headline).foregroundStyle(Theme.paper).frame(width: 46, height: 46).liquidGlass(in: Circle()) }
+                                .buttonStyle(.plain).accessibilityLabel("Ändra \(p.name)")
+                        }
+                    }
+                    Button { editing = Profile(id: UUID().uuidString, name: "", color: app.profiles.count) } label: {
+                        HStack(spacing: 18) {
+                            Image(systemName: "plus").font(.title.weight(.semibold)).frame(width: 84, height: 84).liquidGlass(in: Circle())
+                            Text("Ny profil").font(.title3.weight(.semibold))
+                        }
+                        .foregroundStyle(Theme.paper)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .frame(maxWidth: 380, alignment: .leading)
+                .padding(.horizontal, width == .regular ? 48 : 24).padding(.vertical, 48)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        .background(Theme.ink)
+        .task {
+            guard backdrop == nil else { return }
+            backdrop = (try? await app.catalog.list(.movie, .popular))?.prefix(20).filter { $0.background != nil }.randomElement()
+        }
         .sheet(item: $editing) { ProfileEditor(profile: $0) }
     }
 }

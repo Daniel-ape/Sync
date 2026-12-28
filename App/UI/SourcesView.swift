@@ -31,7 +31,6 @@ private struct SourceList: View {
     let playNext: (Target) -> Void
 
     @State private var full: Title?
-    @State private var quality = 0
     @State private var showAll = false
     @State private var opening: String?
     @State private var step = "Letar efter källor"
@@ -40,8 +39,7 @@ private struct SourceList: View {
     @State private var work: Task<Void, Never>?
 
     private var shown: [Source] {
-        let list = showAll ? finder.all.sorted { ($0.size ?? 0) > ($1.size ?? 0) } : Ranking.order(finder.all, app.preferences)
-        return quality == 0 ? list : list.filter { $0.release.height == quality }
+        showAll ? finder.all.sorted { ($0.size ?? 0) > ($1.size ?? 0) } : Ranking.order(finder.all, app.preferences)
     }
     private var next: Target? {
         guard let full, let e = target.episode, let n = full.episode(after: e) else { return nil }
@@ -128,22 +126,6 @@ private struct SourceList: View {
             List {
                 header.listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                 Section {
-                    HStack(spacing: 8) {
-                        ForEach([0, 2160, 1080, 720], id: \.self) { q in
-                            let count = q == 0 ? finder.all.count : finder.all.filter { $0.release.height == q }.count
-                            Button { quality = q } label: {
-                                VStack(spacing: 1) {
-                                    Text(q == 0 ? "Alla" : q == 2160 ? "4K" : "\(q)p").font(.subheadline.weight(.semibold))
-                                    Text("\(count)").font(.caption2.monospacedDigit())
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 46)
-                                .foregroundStyle(quality == q ? Theme.ink : Theme.paper)
-                                .background(quality == q ? Theme.paper : Theme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(quality == q ? .isSelected : [])
-                        }
-                    }
                     if let error { Label(error, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(Theme.accent) }
                 }
                 .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
@@ -185,7 +167,7 @@ private struct SourceList: View {
             .background(Theme.ink)
             .ignoresSafeArea(edges: .top)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Stäng") { work?.cancel(); dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button { work?.cancel(); dismiss() } label: { Image(systemName: "xmark").foregroundStyle(Theme.paper) }.accessibilityLabel("Stäng") } }
         }
     }
 

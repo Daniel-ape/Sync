@@ -139,6 +139,7 @@ let rdCloud = Server { c in
     if c.contains("unrestrict") { return (200, #"{"download":"https://cdn/a.mkv","filename":"a.mkv"}"#) }
     return (200, #"[{"id":"T","filename":"Pack","bytes":3,"status":"downloaded"},{"id":"U","filename":"Slow","status":"downloading"}]"#)
 }
+check("cloud dates", CloudItem.when(JSON(1_700_000_000 as NSNumber))?.timeIntervalSince1970 == 1_700_000_000 && CloudItem.when(JSON("2026-12-21T10:00:00.000Z")) != nil && CloudItem.when(JSON(nil)) == nil)
 let rdc = client(.realDebrid, rdCloud)
 let items = try await rdc.cloud(), rdFiles = try await rdc.files(items[0])
 check("real-debrid cloud", items.map(\.ready) == [true, false] && rdFiles.map(\.name) == ["a.mkv", "b.mkv"] && rdFiles[0].id == "La", "\(rdFiles)")

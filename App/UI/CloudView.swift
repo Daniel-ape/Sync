@@ -1,56 +1,114 @@
 import SwiftUI
 
+private struct CloudEntry: Identifiable { var service: Service; var item: CloudItem; var id: String { service.rawValue + item.id } }
+
+/// Everything in all connected debrid accounts, in one list.
 struct CloudView: View {
     @EnvironmentObject private var app: AppModel
-    @State private var service: Service?
-    @State private var items: [CloudItem] = []
+    @Environment(\.horizontalSizeClass) private var width
+    @State private var all: [CloudEntry] = []
     @State private var filter = ""
+    @State private var order = "date"
     @State private var loading = false
-    @State private var error: String?
-    private var current: Service? { service.flatMap { app.services.contains($0) ? $0 : nil } ?? app.services.first }
+    @State private var problems: [String] = []
+    private var side: CGFloat { width == .regular ? 28 : 16 }
+
+    private var shown: [CloudEntry] {
+        let list = all.filter { filter.isEmpty || $0.item.name.localizedCaseInsensitiveContains(filter) }
+        switch order {
+        case "name": return list.sorted { $0.item.name.localizedStandardCompare($1.item.name) == .orderedAscending }
+        case "size": return list.sorted { ($0.item.size ?? 0) > ($1.item.size ?? 0) }
+        default: return list.sorted { ($0.item.date ?? .distantPast) > ($1.item.date ?? .distantPast) }
+        }
+    }
 
     var body: some View {
         NavigationStack {
-            List {
-                if app.services.isEmpty {
-                    Message(icon: "cloud", heading: "Inget moln anslutet", text: "Anslut Real-Debrid, Premiumize, AllDebrid eller TorBox under Inställningar.").listRowBackground(Color.clear)
-                } else {
-                    if app.services.count > 1 {
-                        Picker("Tjänst", selection: Binding(get: { current }, set: { service = $0 })) { ForEach(app.services) { Text($0.short).tag(Service?.some($0)) } }
-                            .pickerStyle(.segmented).listRowBackground(Color.clear)
-                    }
-                    if let error { Text(error).foregroundStyle(Theme.accent).listRowBackground(Color.clear) }
-                    if loading && items.isEmpty { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
-                    else if items.isEmpty && error == nil { Text("Molnet är tomt.").foregroundStyle(Theme.dim).listRowBackground(Color.clear) }
-                    ForEach(items.filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) }) { item in
-                        if let current {
-                            NavigationLink { CloudFilesView(service: current, item: item) } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(item.name).font(.subheadline).lineLimit(2)
-                                    Text([item.size.map(cloudSize), item.ready ? nil : "Laddas ner"].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(item.ready ? Theme.dim : Theme.gold)
-                                }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    header
+                    if app.services.isEmpty {
+                        Message(icon: "cloud", heading: "Inget moln anslutet", text: "Anslut Real-Debrid, Premiumize, AllDebrid eller TorBox under Inställningar.").padding(.top, 60)
+                    } else {
+                        SearchBox(text: $filter, prompt: "Sök i molnet")
+                        ForEach(problems, id: \.self) { Text($0).font(.footnote).foregroundStyle(Theme.accent) }
+                        if loading && all.isEmpty { ProgressView().frame(maxWidth: .infinity).padding(.top, 60) }
+                        else if shown.isEmpty { Text(all.isEmpty ? "Molnet är tomt." : "Inga träffar.").foregroundStyle(Theme.dim) }
+                        LazyVStack(spacing: 10) {
+                            ForEach(shown) { entry in
+                                NavigationLink { CloudFilesView(service: entry.service, item: entry.item) } label: { CloudRow(entry: entry, wide: width == .regular) }
+                                    .buttonStyle(.plain).disabled(!entry.item.ready)
                             }
-                            .disabled(!item.ready)
-                            .listRowBackground(Theme.ink)
                         }
                     }
                 }
+                .padding(.horizontal, side).padding(.vertical, 20)
             }
-            .listStyle(.plain).scrollContentBackground(.hidden).background(Theme.ink)
-            .navigationTitle("Moln")
-            .searchable(text: $filter, prompt: "Sök i molnet")
+            .background(Theme.ink)
+            .toolbar(.hidden, for: .navigationBar)
             .refreshable { await load() }
         }
-        .task(id: current) { items = []; await load() }
+        .task(id: app.services) { all = []; await load() }
+    }
+
+    private var header: some View {
+        HStack(alignment: .bottom) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Moln").font(Theme.display(width == .regular ? 52 : 40)).foregroundStyle(Theme.paper)
+                if !all.isEmpty { Text("\(all.count) mappar och filer · \(cloudSize(all.compactMap(\.item.size).reduce(0, +)))").font(.subheadline).foregroundStyle(Theme.dim) }
+            }
+            Spacer()
+            if !all.isEmpty {
+                Menu {
+                    Picker("Sortera", selection: $order) { Text("Senaste först").tag("date"); Text("Namn").tag("name"); Text("Störst först").tag("size") }
+                } label: { Image(systemName: "arrow.up.arrow.down").font(.headline).foregroundStyle(Theme.paper).frame(width: 48, height: 48).liquidGlass(in: Circle()) }
+                    .accessibilityLabel("Sortera")
+            }
+        }
     }
 
     private func load() async {
-        guard let asked = current, let client = app.debrid(asked) else { return }
         loading = true
-        error = nil
-        do { let new = try await client.cloud(); if asked == current { items = new } }
-        catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        var found: [CloudEntry] = [], failed: [String] = []
+        for service in app.services {
+            guard let client = app.debrid(service) else { continue }
+            do { found += try await client.cloud().map { CloudEntry(service: service, item: $0) } } catch { failed.append(error.localizedDescription) }
+            if Task.isCancelled { return }
+        }
+        all = found
+        problems = failed
         loading = false
+    }
+}
+
+private struct CloudRow: View {
+    let entry: CloudEntry
+    let wide: Bool
+    private var facts: String {
+        let date = entry.item.date?.formatted(date: .abbreviated, time: .omitted)
+        return [entry.item.ready ? nil : "Laddas ner", entry.item.size.map(cloudSize), date].compactMap { $0 }.joined(separator: " · ")
+    }
+    var body: some View {
+        HStack(spacing: 16) {
+            Image(systemName: entry.item.link == nil ? "folder.fill" : "film").font(.title2).foregroundStyle(Theme.accent).frame(width: 34)
+            if wide {
+                Text(entry.item.name).font(.headline).lineLimit(1)
+                Spacer(minLength: 12)
+                Text(facts).font(.subheadline.monospacedDigit()).foregroundStyle(Theme.dim).lineLimit(1).fixedSize()
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(entry.item.name).font(.subheadline.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(facts).font(.caption.monospacedDigit()).foregroundStyle(Theme.dim)
+                }
+                Spacer(minLength: 0)
+            }
+            Text(wide ? entry.service.name : entry.service.short).font(.caption.weight(.bold)).padding(.horizontal, 12).padding(.vertical, 7).background(Theme.line, in: Capsule())
+        }
+        .foregroundStyle(Theme.paper)
+        .padding(.horizontal, 18).frame(minHeight: 64)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .opacity(entry.item.ready ? 1 : 0.6)
+        .contentShape(Rectangle())
     }
 }
 
@@ -89,6 +147,7 @@ private struct CloudFilesView: View {
         }
         .listStyle(.plain).scrollContentBackground(.hidden).background(Theme.ink)
         .navigationTitle(item.name).navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
         .task {
             guard files == nil, let client = app.debrid(service) else { return }
             do { files = try await client.files(item) } catch { if !Task.isCancelled { self.error = error.localizedDescription } }

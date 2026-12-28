@@ -90,7 +90,7 @@ struct DetailView: View {
         }
     }
 
-    /// Everything you can do with the title, one row each on a sheet of glass.
+    /// Everything you can do with the title, one plain row each.
     private var actions: some View {
         VStack(spacing: 2) {
             HStack(spacing: 0) {
@@ -105,15 +105,15 @@ struct DetailView: View {
                 }
             }
             .foregroundStyle(Theme.paper)
-            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(Theme.accent, in: Capsule())
             Button { app.toggleList(title) } label: {
                 rowLabel(app.library.isListed(title) ? "I min lista" : "Lägg i min lista", app.library.isListed(title) ? "bookmark.fill" : "bookmark")
             }
             .buttonStyle(.plain)
             if let full, full.kind == .series {
-                NavigationLink { EpisodesView(full: full) } label: { rowLabel("Fler avsnitt", "rectangle.stack.fill", opens: true) }.buttonStyle(.plain)
+                NavigationLink { EpisodesView(full: full) } label: { rowLabel("Fler avsnitt", "rectangle.stack.fill") }.buttonStyle(.plain)
             }
-            Button { info = true } label: { rowLabel("Mer information", "info.circle", opens: true) }.buttonStyle(.plain)
+            Button { info = true } label: { rowLabel("Mer information", "info.circle") }.buttonStyle(.plain)
             Menu {
                 if let target {
                     Button { play = PlayRequest(target: target, auto: !app.preferences.autoPlay) } label: { Label(app.preferences.autoPlay ? "Välj källa" : "Spela bästa källan direkt", systemImage: "bolt") }
@@ -123,10 +123,9 @@ struct DetailView: View {
                 }
                 if let item = app.library.progress[title.id] { Button { app.removeFromContinue(item) } label: { Label("Ta bort från Tittar på", systemImage: "xmark.circle") } }
                 Button(role: .destructive) { forgetting = true } label: { Label("Glöm historiken", systemImage: "trash") }
-            } label: { rowLabel("Hantera", "slider.horizontal.3", opens: true) }
+            } label: { rowLabel("Hantera", "slider.horizontal.3") }
         }
-        .padding(6)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .frame(maxWidth: 440)
     }
 
     private func begin(_ target: Target?) {
@@ -140,15 +139,14 @@ struct DetailView: View {
         .buttonStyle(.plain).disabled(episode == nil).accessibilityLabel(label)
     }
 
-    private func rowLabel(_ text: String, _ icon: String, opens: Bool = false) -> some View {
+    private func rowLabel(_ text: String, _ icon: String) -> some View {
         HStack(spacing: 14) {
             Image(systemName: icon).font(.system(size: 18, weight: .semibold)).frame(width: 26)
-            Text(text).font(.headline).lineLimit(1)
+            Text(text).font(.title3.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
-            if opens { Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Theme.dim) }
         }
         .foregroundStyle(Theme.paper)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 18)
         .frame(maxWidth: .infinity, minHeight: 54)
         .contentShape(Rectangle())
     }

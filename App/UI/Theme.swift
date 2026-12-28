@@ -210,6 +210,21 @@ extension View {
     }
 }
 
+struct SearchBox: View {
+    @Binding var text: String
+    let prompt: String
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.dim)
+            TextField(LocalizedStringKey(prompt), text: $text).autocorrectionDisabled().textInputAutocapitalization(.never).foregroundStyle(Theme.paper)
+            if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.dim).frame(width: 32, height: 44) }.buttonStyle(.plain).accessibilityLabel("Rensa") }
+        }
+        .font(.title3)
+        .padding(.horizontal, 20).frame(minHeight: 56)
+        .liquidGlass(in: Capsule())
+    }
+}
+
 struct Message: View {
     let icon: String
     let heading: String
