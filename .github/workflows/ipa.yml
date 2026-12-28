@@ -14,14 +14,21 @@ jobs:
         with: { node-version: 22 }
       - run: npm ci && npm run build && npm test && git diff --stat
         working-directory: engine
+  # Whichever Mac is free first delivers the app.
   ipa:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Bygg appen
         run: |
           set -euo pipefail
+          newest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$newest" ]; then sudo xcode-select -s "$newest"; fi
           xcodebuild -version
           brew install xcodegen
           xcodegen generate
@@ -33,13 +40,14 @@ jobs:
           zip -qry Spola.ipa Payload
           ls -la Spola.ipa
       - uses: actions/upload-artifact@v4
-        with: { name: Spola, path: Spola.ipa, if-no-files-found: error }
+        with: { name: "Spola-${{ matrix.os }}", path: Spola.ipa, if-no-files-found: error }
       - name: Testa kärnan
         run: |
           cd App/Core
           swiftc -swift-version 5 HTTP.swift Titles.swift Ranking.swift Debrid.swift Cloud.swift Addons.swift Library.swift Trakt.swift Models.swift ../../Tests/main.swift -o /tmp/coretests
           /tmp/coretests
   skarmbilder:
+    if: github.event_name == 'workflow_dispatch'
     needs: ipa
     runs-on: macos-latest
     timeout-minutes: 45
