@@ -35,6 +35,7 @@ struct RootView: View {
     @State private var tab = Page.home
     @Environment(\.horizontalSizeClass) private var width
     @State private var choosing: Bool?
+    @State private var starting = UserDefaults.standard.string(forKey: "demo") == nil
     /// Set by the build script to open a certain screen for a picture.
     private let demo = UserDefaults.standard.string(forKey: "demo")
 
@@ -43,6 +44,7 @@ struct RootView: View {
             if let demo { DemoView(screen: demo) } else if choosing ?? (app.profiles.count > 1) { ProfileScreen { choosing = false } }
             else { tabs.id(app.profile.id).onAppear { tab = Page(rawValue: app.preferences.startPage) ?? .home } }
         }
+        .overlay { if starting { StartAnimation { withAnimation(.easeOut(duration: 0.35)) { starting = false } }.transition(.opacity) } }
         .onAppear { Orientation.rest(app.preferences.rotation) }
         .onChange(of: app.preferences.rotation) { Orientation.rest($0) }
         .task {
@@ -78,7 +80,7 @@ struct RootView: View {
         case .explore: ExploreView()
         case .list: ListView()
         case .cloud: CloudView()
-        case .settings: SettingsView()
+        case .settings: SettingsView(switchProfile: { choosing = true })
         }
     }
 }

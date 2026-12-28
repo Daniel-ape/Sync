@@ -44,10 +44,7 @@ struct ProfileScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 12) {
-                            Image("logo").resizable().aspectRatio(contentMode: .fit).frame(width: 46, height: 46).accessibilityHidden(true)
-                            Text("Sync").font(.system(size: 46, weight: .heavy)).foregroundStyle(Theme.paper)
-                        }
+                        SyncLogo(height: 52)
                         Text("Vem tittar?").font(.title3).foregroundStyle(Theme.paper)
                     }
                     ForEach(app.profiles) { p in

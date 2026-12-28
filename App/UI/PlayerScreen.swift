@@ -432,6 +432,7 @@ private struct VLCPlayerScreen: View {
                     button("captions.bubble.fill", "Välj undertexter") { open(.subtitles) }
                     button("music.note", "Välj ljudspår") { open(.audio) }
                     button("gearshape.fill", "Hastighet") { open(.settings) }
+                    CornerLogo()
                 }
                 Spacer()
                 VStack(spacing: 8) {

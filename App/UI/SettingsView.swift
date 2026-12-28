@@ -4,47 +4,97 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var store: PackageStore
+    var switchProfile: () -> Void = {}
 
     var body: some View {
         NavigationStack {
             List {
                 PageTitle(name: "Inställningar").listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-                Section("Källor") {
-                    NavigationLink { PackagesView().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Paket", "shippingbox.fill", "\(store.packages.filter(\.enabled).count) på") }
-                    NavigationLink { AddonsView().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Stremio-tillägg", "puzzlepiece.fill", "\(app.addons.filter(\.enabled).count) på") }
+                Section {
+                    Button(action: switchProfile) {
+                        HStack(spacing: 14) {
+                            ProfileMark(profile: app.profile, size: 58)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(app.profile.name).font(.title3.weight(.bold)).foregroundStyle(Theme.paper)
+                                Text("Byt eller ändra profil").font(.subheadline).foregroundStyle(Theme.dim)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.dim)
+                        }
+                        .padding(.vertical, 6).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                Section("Debrid") {
-                    ForEach(Service.allCases) { s in
-                        NavigationLink { ServiceView(service: s).withoutDock().toolbar(.visible, for: .navigationBar) } label: { line(s.name, "bolt.fill", app.services.contains(s) ? "Ansluten" : "Inte ansluten") }
+                Section("Källor") {
+                    go("Paket", "shippingbox.fill", count(store.packages.filter(\.enabled).count), on: store.packages.contains { $0.enabled }) { PackagesView() }
+                    go("Stremio-tillägg", "puzzlepiece.fill", count(app.addons.filter(\.enabled).count), on: app.addons.contains { $0.enabled }) { AddonsView() }
+                    go("Filter och sortering", "line.3.horizontal.decrease", app.preferences.maxHeight == 2160 ? "Upp till 4K" : "Upp till \(app.preferences.maxHeight)p") { SourceSettings() }
+                }
+                Section("Molntjänster") {
+                    // The connected ones first.
+                    ForEach(Service.allCases.filter(app.services.contains) + Service.allCases.filter { !app.services.contains($0) }) { s in
+                        go(s.name, "bolt.fill", state(app.services.contains(s)), on: app.services.contains(s)) { ServiceView(service: s) }
                     }
                 }
-                Section("Synk") {
-                    NavigationLink { TraktView().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Trakt", "arrow.triangle.2.circlepath", app.trakt?.isConnected == true ? app.trakt?.user ?? "Ansluten" : "Inte ansluten") }
+                Section("Konton") {
+                    go("Trakt", "arrow.triangle.2.circlepath", app.trakt?.isConnected == true ? app.trakt?.user ?? "Ansluten" : state(false), on: app.trakt?.isConnected == true) { TraktView() }
+                    go("TMDB", "film.stack.fill", state(app.hasTMDB), on: app.hasTMDB) { TMDBRows() }
                 }
-                Section("Anpassa") {
-                    NavigationLink { HomeEditor().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Rader på Hem", "square.stack.fill", "\(app.preferences.home.count) rader") }
-                    NavigationLink { PlaybackSettings().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Uppspelning", "play.circle.fill", app.preferences.autoPlay ? "Startar direkt" : "Visar källor") }
-                    NavigationLink { SourceSettings().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Filter och sortering", "line.3.horizontal.decrease.circle.fill", app.preferences.maxHeight == 2160 ? "Upp till 4K" : "Upp till \(app.preferences.maxHeight)p") }
-                    NavigationLink { SubtitleSettings().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Undertexter och ljud", "captions.bubble.fill", Language.all.first { $0.0 == app.preferences.subtitleLanguage }?.1 ?? "") }
-                    NavigationLink { LookSettings().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Utseende och startsida", "paintbrush.fill", "") }
-                    NavigationLink { StorageSettings().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Lagring och historik", "internaldrive.fill", "") }
+                Section("Titta") {
+                    go("Uppspelning", "play.fill", app.preferences.autoPlay ? "Startar direkt" : "Visar källor") { PlaybackSettings() }
+                    go("Undertexter och ljud", "captions.bubble.fill", app.preferences.autoSubtitles ? Language.all.first { $0.0 == app.preferences.subtitleLanguage }?.1 ?? "" : "Av") { SubtitleSettings() }
+                }
+                Section("Utseende") {
+                    go("Rader på Hem", "square.stack.fill", "\(app.preferences.home.count) rader") { HomeEditor() }
+                    go("Skärm och affischer", "paintbrush.fill", ["portrait": "Låst stående", "landscape": "Låst liggande"][app.preferences.rotation] ?? "Följer enheten") { LookSettings() }
+                }
+                Section("Appen") {
+                    go("Lagring och historik", "internaldrive.fill") { StorageSettings() }
+                    go("Säkerhetskopia", "externaldrive.fill") { BackupView() }
+                    go("Logg", "text.alignleft") { LogView() }
                 }
                 Section {
-                    NavigationLink { BackupView().withoutDock().toolbar(.visible, for: .navigationBar) } label: { Label("Säkerhetskopia", systemImage: "externaldrive.fill") }
-                    NavigationLink { LogView().withoutDock().toolbar(.visible, for: .navigationBar) } label: { Label("Logg", systemImage: "text.alignleft") }
-                } footer: {
-                    Text("Sync innehåller inga filmer eller serier. Du väljer själv källor och ansvarar för att de är lagliga. Titlar kommer från Cinemeta, och från Trakt och TMDB om du ansluter dem. Sync använder TMDB:s API men är varken godkänt eller certifierat av TMDB. Undertexter kommer från OpenSubtitles.")
+                    VStack(spacing: 12) {
+                        SyncLogo(height: 34)
+                        Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")").font(.footnote.monospacedDigit()).foregroundStyle(Theme.dim)
+                        Text("Sync innehåller inga filmer eller serier. Du väljer själv källor och ansvarar för att de är lagliga. Titlar kommer från Cinemeta, och från Trakt och TMDB om du ansluter dem. Sync använder TMDB:s API men är varken godkänt eller certifierat av TMDB. Undertexter kommer från OpenSubtitles.")
+                            .font(.caption).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 12)
                 }
+                .listRowBackground(Color.clear)
             }
             .movesDock()
             .scrollContentBackground(.hidden)
+            .frame(maxWidth: 760).frame(maxWidth: .infinity)
             .background(Theme.ink)
             .toolbar(.hidden, for: .navigationBar)
         }
     }
 
-    private func line(_ name: String, _ icon: String, _ value: String) -> some View {
-        HStack { Label(name, systemImage: icon); Spacer(); Text(value).foregroundStyle(Theme.dim).lineLimit(1) }
+    private func count(_ n: Int) -> String { n == 0 ? "Inga än" : "\(n) på" }
+    private func state(_ on: Bool) -> String { on ? "Ansluten" : "Inte ansluten" }
+
+    /// A line with an icon tile: red when it is in use, grey when nothing is connected.
+    private func go<D: View>(_ name: String, _ icon: String, _ value: String = "", on: Bool = true, @ViewBuilder _ page: @escaping () -> D) -> some View {
+        NavigationLink {
+            page().scrollContentBackground(.hidden)
+                .frame(maxWidth: 760).frame(maxWidth: .infinity)
+                .background(Theme.ink)
+                .navigationBarTitleDisplayMode(.inline)
+                .withoutDock().toolbar(.visible, for: .navigationBar)
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 32, height: 32)
+                    .background(on ? Theme.accent : Color(hex: 0x4A4A4A), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .accessibilityHidden(true)
+                Text(name).foregroundStyle(Theme.paper)
+                Spacer(minLength: 12)
+                Text(value).font(.subheadline).foregroundStyle(Theme.dim).lineLimit(1)
+            }
+            .padding(.vertical, 3)
+        }
     }
 }
 
@@ -57,7 +107,7 @@ private struct PlaybackSettings: View {
                 Toggle("Fortsätt där du slutade", isOn: $app.preferences.resume)
                 Toggle("Spela nästa avsnitt automatiskt", isOn: $app.preferences.autoNext)
                 Toggle("Leta källor i förväg", isOn: $app.preferences.prefetch)
-            }
+            } footer: { Text("Leta i förväg betyder att sökningen börjar när du öppnar en film eller serie, innan du trycker Spela.") }
             Section {
                 Picker("Hoppa framåt och bakåt", selection: $app.preferences.skip) { ForEach([10, 15, 30, 60], id: \.self) { Text("\($0) sekunder").tag($0) } }
                 Picker("Hastighet", selection: $app.preferences.speed) { ForEach(PlaybackSpeed.all, id: \.self) { Text(PlaybackSpeed.label($0)).tag($0) } }
@@ -116,10 +166,9 @@ private struct LookSettings: View {
                 Picker("Affischer", selection: $app.preferences.posterSize) { Text("Små").tag("small"); Text("Mellan").tag("medium"); Text("Stora").tag("large") }
                 Picker("Skärmen", selection: $app.preferences.rotation) { Text("Låst stående").tag("portrait"); Text("Låst liggande").tag("landscape"); Text("Följer enheten").tag("free") }
                 Picker("Öppna appen på", selection: $app.preferences.startPage) { ForEach(Page.allCases) { Text($0.name).tag($0.rawValue) } }
-            }
-            Section { NavigationLink { HomeEditor() } label: { Text("Rader på Hem") } }
+            } footer: { Text("Filmer spelas alltid liggande. På vissa iPad-versioner kan systemet vrida appen ändå.") }
         }
-        .navigationTitle("Utseende och startsida")
+        .navigationTitle("Skärm och affischer")
     }
 }
 
