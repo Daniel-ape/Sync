@@ -137,16 +137,16 @@ private struct WideHero: View {
     var body: some View {
         if let title {
             NavigationLink(value: title) {
-            Color.clear.frame(height: 620)
+            Color.clear.frame(height: 480)
                 .background { Picture(address: title.background).id(title.id) }
                 .clipped()
                 .overlay { LinearGradient(colors: [Theme.ink.opacity(0.85), .clear], startPoint: .leading, endPoint: .trailing) }
                 .overlay { LinearGradient(stops: [.init(color: .clear, location: 0.5), .init(color: Theme.ink, location: 1)], startPoint: .top, endPoint: .bottom) }
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 14) {
-                        TitleArt(title: title, size: 56).frame(maxWidth: 380, maxHeight: 150, alignment: .leading)
+                        TitleArt(title: title, size: 46).frame(maxWidth: 320, maxHeight: 116, alignment: .leading)
                         FactLine(title: title)
-                        if let text = title.overview { Text(text).foregroundStyle(Theme.paper.opacity(0.88)).lineLimit(3) }
+                        if let text = title.overview { Text(text).font(.subheadline).foregroundStyle(Theme.paper.opacity(0.88)).lineLimit(2) }
                     }
                     .frame(maxWidth: 430, alignment: .leading)
                     .padding(.leading, 24)
@@ -164,7 +164,7 @@ private struct Hero: View {
     var body: some View {
         NavigationLink(value: title) {
             Color.clear
-                .frame(height: 460)
+                .frame(height: 380)
                 .background { Picture(address: title.background) }
                 .clipped()
                 .overlay { LinearGradient(stops: [.init(color: Theme.ink.opacity(0.5), location: 0), .init(color: .clear, location: 0.25), .init(color: Theme.ink, location: 1)], startPoint: .top, endPoint: .bottom) }
@@ -212,6 +212,7 @@ struct ContinueRow: View {
     let heading: String
     let items: [Progress]
     let play: (Target) -> Void
+    @Environment(\.horizontalSizeClass) private var width
     var body: some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
@@ -225,7 +226,7 @@ struct ContinueRow: View {
                     }
                     .padding(.horizontal, 16)
                 }
-                .frame(height: 176)
+                .frame(height: ContinueCard.size(width == .regular).height + 56)
             }
         }
     }
@@ -233,17 +234,20 @@ struct ContinueRow: View {
 
 struct ContinueCard: View {
     let item: Progress
+    @Environment(\.horizontalSizeClass) private var width
+    static func size(_ wide: Bool) -> CGSize { wide ? CGSize(width: 336, height: 189) : CGSize(width: 264, height: 149) }
     var body: some View {
+        let size = Self.size(width == .regular)
         VStack(alignment: .leading, spacing: 6) {
             Color.clear
-                .frame(width: 216, height: 122)
+                .frame(width: size.width, height: size.height)
                 .background { ZStack { Theme.panel; Picture(address: item.target.episode?.thumbnail ?? item.target.title.background) } }
-                .overlay { Image(systemName: "play.fill").font(.title2).foregroundStyle(.white).shadow(radius: 6) }
+                .overlay { Image(systemName: "play.fill").font(.title).foregroundStyle(.white).shadow(radius: 6) }
                 .overlay(alignment: .bottom) { if item.fraction > 0 { Bar(value: item.fraction).padding(8) } }
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             Text(item.target.title.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.paper).lineLimit(1)
             Text(item.target.episode != nil && item.position == 0 ? "Nästa: \(item.target.label)" : item.target.label).font(.caption).foregroundStyle(Theme.dim).lineLimit(1)
         }
-        .frame(width: 216, alignment: .leading)
+        .frame(width: size.width, alignment: .leading)
     }
 }

@@ -136,7 +136,7 @@ struct PageTitle: View {
     let name: String
     var body: some View {
         Text(name).font(Theme.display(width == .regular ? 52 : 40)).foregroundStyle(Theme.paper)
-            .padding(.top, width == .regular ? 76 : 8)
+            .padding(.top, width == .regular ? 64 : 8)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -156,23 +156,23 @@ private struct Dock: View {
     let switchProfile: () -> Void
     var body: some View {
         HStack(spacing: 4) {
-            Button(action: switchProfile) { ProfileMark(profile: app.profile, size: 38).clipShape(Circle()).frame(width: 54, height: 48) }
+            Button(action: switchProfile) { ProfileMark(profile: app.profile, size: 30).clipShape(Circle()).frame(width: 46, height: 44) }
                 .buttonStyle(.plain).accessibilityLabel("Byt profil, \(app.profile.name)")
             ForEach(Page.allCases) { p in
                 Button { withAnimation(.easeOut(duration: 0.25)) { tab = p } } label: {
-                    Image(systemName: tab == p ? p.chosenIcon : p.icon).font(.system(size: 20, weight: tab == p ? .bold : .semibold))
+                    Image(systemName: tab == p ? p.chosenIcon : p.icon).font(.system(size: 17, weight: tab == p ? .bold : .semibold))
                         .foregroundStyle(Theme.paper.opacity(tab == p ? 1 : 0.75))
-                        .frame(width: 58, height: 48)
+                        .frame(width: 48, height: 44)
                         .background {
                             // A brighter drop of glass marks the page you are on.
-                            if tab == p { Color.clear.frame(width: 48, height: 48).liquidGlass(in: Circle(), tint: .white.opacity(0.24)).matchedGeometryEffect(id: "chosen", in: space) }
+                            if tab == p { Color.clear.frame(width: 38, height: 38).liquidGlass(in: Circle(), tint: .white.opacity(0.24)).matchedGeometryEffect(id: "chosen", in: space) }
                         }
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain).accessibilityLabel(p.name).accessibilityAddTraits(tab == p ? .isSelected : [])
             }
         }
-        .padding(6)
+        .padding(.horizontal, 5)
         .liquidGlass(in: Capsule())
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
@@ -180,6 +180,7 @@ private struct Dock: View {
 }
 
 struct WatchingView: View {
+    @Environment(\.horizontalSizeClass) private var width
     @EnvironmentObject private var app: AppModel
     @State private var resume: Target?
     var body: some View {
@@ -193,7 +194,7 @@ struct WatchingView: View {
                         let some = items.filter { $0.target.title.kind == kind }
                         if !some.isEmpty {
                             Text(kind.label).font(Theme.display(26)).foregroundStyle(Theme.paper)
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 216), spacing: 16)], alignment: .leading, spacing: 20) {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: ContinueCard.size(width == .regular).width), spacing: 16)], alignment: .leading, spacing: 20) {
                                 ForEach(some) { item in
                                     Button { resume = item.target } label: { ContinueCard(item: item) }.buttonStyle(.plain)
                                         .contextMenu { Button("Ta bort härifrån", role: .destructive) { app.removeFromContinue(item) } }
