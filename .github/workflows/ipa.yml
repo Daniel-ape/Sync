@@ -5,56 +5,67 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
-    runs-on: macos-15
-    timeout-minutes: 45
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - name: Testa paketmotorn
+      - run: npm ci && npm run build && npm test && git diff --stat
         working-directory: engine
-        run: npm ci && npm run build && npm test
+  ipa:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bygg appen
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -project Spola.xcodeproj -scheme Spola -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 \
+            || { grep -E "error:|fatal" build.log | sort -u | head -60; tail -30 build.log; exit 1; }
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Spola.app Payload/
+          zip -qry Spola.ipa Payload
+          ls -la Spola.ipa
+      - uses: actions/upload-artifact@v4
+        with: { name: Spola, path: Spola.ipa, if-no-files-found: error }
       - name: Testa kärnan
         run: |
           cd App/Core
           swiftc -swift-version 5 HTTP.swift Titles.swift Ranking.swift Debrid.swift Cloud.swift Addons.swift Library.swift Trakt.swift Models.swift ../../Tests/main.swift -o /tmp/coretests
           /tmp/coretests
-      - name: Bygg appen
+  skarmbilder:
+    needs: ipa
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skärmbilder
         run: |
           set -euo pipefail
           brew install xcodegen
           xcodegen generate
-          xcodebuild -project Spola.xcodeproj -scheme Spola -configuration Release \
-            -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
-          mkdir Payload
-          cp -R build/Build/Products/Release-iphoneos/Spola.app Payload/
-          zip -qry Spola.ipa Payload
-      - uses: actions/upload-artifact@v4
-        with: { name: Spola, path: Spola.ipa, if-no-files-found: error }
-      - name: Skärmbilder
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone 16')][0])")
-          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b
-          xcodebuild -project Spola.xcodeproj -scheme Spola -configuration Debug -destination "id=$id" -derivedDataPath simbuild CODE_SIGNING_ALLOWED=NO build
-          xcrun simctl install "$id" simbuild/Build/Products/Debug-iphonesimulator/Spola.app
+          pick() { xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k,v in sorted(d.items(), reverse=True) if 'iOS' in k for x in v if x['name'].startswith('$1')][0])"; }
+          phone=$(pick iPhone); pad=$(pick iPad)
+          xcodebuild -project Spola.xcodeproj -scheme Spola -configuration Debug -destination "id=$phone" -derivedDataPath simbuild CODE_SIGNING_ALLOWED=NO build > sim.log 2>&1 || { grep error: sim.log | sort -u | head -40; exit 1; }
           mkdir -p shots
-          for s in home profiles toplist explore detail series sources cloud settings packages; do
-            xcrun simctl launch --terminate-running-process "$id" app.spola.ios -demo $s
-            sleep 14
-            xcrun simctl io "$id" screenshot shots/$s.png
-          done
-          xcrun simctl shutdown "$id"
-          pad=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPad')][0])")
-          xcrun simctl boot "$pad"; xcrun simctl bootstatus "$pad" -b
-          xcrun simctl install "$pad" simbuild/Build/Products/Debug-iphonesimulator/Spola.app
-          for s in ipad detail series; do
-            xcrun simctl launch --terminate-running-process "$pad" app.spola.ios -demo $s
-            sleep 14
-            xcrun simctl io "$pad" screenshot shots/ipad-$s.png
-          done
+          shoot() {
+            xcrun simctl boot "$1"; xcrun simctl bootstatus "$1" -b
+            xcrun simctl install "$1" simbuild/Build/Products/Debug-iphonesimulator/Spola.app
+            for s in $3; do
+              xcrun simctl launch --terminate-running-process "$1" app.spola.ios -demo $s
+              sleep 14
+              xcrun simctl io "$1" screenshot shots/$2-$s.png
+            done
+            xcrun simctl shutdown "$1"
+          }
+          shoot "$phone" iphone "home profiles toplist explore detail series sources cloud settings packages"
+          shoot "$pad" ipad "ipad detail series settings"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: Skarmbilder, path: shots, if-no-files-found: ignore }
