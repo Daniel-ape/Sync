@@ -13,7 +13,7 @@ struct EpisodesView: View {
     var body: some View {
         Group {
             if full.seasons.isEmpty {
-                Message(icon: "rectangle.stack", heading: "Inga avsnitt än", text: "Katalogen har inga avsnitt för serien.")
+                Message(icon: "rectangle.stack", heading: "No episodes yet", text: "The catalog has no episodes for this series.")
             } else if width == .regular {
                 HStack(alignment: .top, spacing: 32) {
                     ScrollView {
@@ -50,7 +50,7 @@ struct EpisodesView: View {
         let count = app.library.seen(n, of: full)
         return Button { withAnimation(.easeOut(duration: 0.2)) { season = n } } label: {
             HStack(spacing: 12) {
-                Text(n == 0 ? "Special" : "Säsong \(n)").font(.headline)
+                Text(n == 0 ? "Specials" : "Season \(n)").font(.headline)
                 if width == .regular { Spacer(minLength: 0) }
                 Text("\(count.seen)/\(count.all)").font(.subheadline.monospacedDigit()).opacity(0.75)
             }
@@ -65,7 +65,7 @@ struct EpisodesView: View {
         let seen = app.library.isSeasonWatched(current, of: full)
         return LazyVStack(alignment: .leading, spacing: width == .regular ? 24 : 18) {
             Button { app.setSeason(current, of: full, watched: !seen) } label: {
-                Label(seen ? "Hela säsongen är sedd" : "Markera säsongen som sedd", systemImage: seen ? "checkmark.circle.fill" : "checkmark.circle")
+                Label(seen ? "Whole season watched" : "Mark season as watched", systemImage: seen ? "checkmark.circle.fill" : "checkmark.circle")
                     .font(.subheadline.weight(.medium)).foregroundStyle(seen ? Theme.accent : Theme.dim).frame(minHeight: 44)
             }
             .buttonStyle(.plain)
@@ -97,13 +97,13 @@ struct EpisodesView: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button { play = PlayRequest(target: target, auto: !app.preferences.autoPlay) } label: { Label(app.preferences.autoPlay ? "Välj källa" : "Spela bästa källan direkt", systemImage: "bolt") }
-            Button { app.setWatched(target, !seen, full: full) } label: { Label(seen ? "Markera som osedd" : "Markera som sedd", systemImage: "checkmark.circle") }
+            Button { play = PlayRequest(target: target, auto: !app.preferences.autoPlay) } label: { Label(app.preferences.autoPlay ? "Choose source" : "Play best source now", systemImage: "bolt") }
+            Button { app.setWatched(target, !seen, full: full) } label: { Label(seen ? "Mark as unwatched" : "Mark as watched", systemImage: "checkmark.circle") }
         }
     }
 
     private func facts(_ e: Episode) -> String {
         let date = e.aired?.formatted(date: .abbreviated, time: .omitted)
-        return [e.code, date.map { e.isOut ? $0 : "Kommer \($0)" }, full.runtime].compactMap { $0 }.joined(separator: " · ")
+        return [e.code, date.map { e.isOut ? $0 : "Airs \($0)" }, full.runtime].compactMap { $0 }.joined(separator: " · ")
     }
 }

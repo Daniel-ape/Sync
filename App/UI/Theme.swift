@@ -63,10 +63,10 @@ struct Poster: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contextMenu {
-                Button { app.toggleList(title) } label: { Label(app.library.isListed(title) ? "Ta bort från listan" : "Lägg i listan", systemImage: "bookmark") }
+                Button { app.toggleList(title) } label: { Label(app.library.isListed(title) ? "Remove from list" : "Add to list", systemImage: "bookmark") }
                 if title.kind == .movie {
                     let seen = app.library.watched.contains(title.id)
-                    Button { app.setWatched(Target(title: title), !seen, full: title) } label: { Label(seen ? "Markera som osedd" : "Markera som sedd", systemImage: "checkmark.circle") }
+                    Button { app.setWatched(Target(title: title), !seen, full: title) } label: { Label(seen ? "Mark as unwatched" : "Mark as watched", systemImage: "checkmark.circle") }
                 }
             }
             .accessibilityElement(children: .ignore)
@@ -92,7 +92,7 @@ struct ShelfView: View {
             }
             .padding(.top, width == .regular ? 40 : 8).padding(.bottom, 8)
             if loading { ProgressView().padding() }
-            if let error { Message(icon: "wifi.slash", heading: "Det gick inte att hämta", text: error, button: "Försök igen") { Task { await more() } } }
+            if let error { Message(icon: "wifi.slash", heading: "Could not load", text: error, button: "Try again") { Task { await more() } } }
         }
         .movesDock()
         .background(Theme.ink)
@@ -127,7 +127,7 @@ struct PosterRow: View {
                 HStack {
                     Text(heading).font(Theme.display(22)).foregroundStyle(Theme.paper)
                     Spacer()
-                    if let shelf { NavigationLink("Visa alla", value: shelf).font(.subheadline.weight(.medium)).frame(minHeight: 36).contentShape(Rectangle()) }
+                    if let shelf { NavigationLink("Show all", value: shelf).font(.subheadline.weight(.medium)).frame(minHeight: 36).contentShape(Rectangle()) }
                 }
                 .frame(minHeight: 36)
                 .padding(.horizontal, 16)
@@ -220,7 +220,7 @@ struct SearchBox: View {
         HStack(spacing: 12) {
             Image(systemName: "magnifyingglass").foregroundStyle(Theme.dim)
             TextField(LocalizedStringKey(prompt), text: $text).autocorrectionDisabled().textInputAutocapitalization(.never).foregroundStyle(Theme.paper)
-            if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.dim).frame(width: 32, height: 44) }.buttonStyle(.plain).accessibilityLabel("Rensa") }
+            if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.dim).frame(width: 32, height: 44) }.buttonStyle(.plain).accessibilityLabel("Clear") }
         }
         .font(.title3)
         .padding(.horizontal, 20).frame(minHeight: 56)

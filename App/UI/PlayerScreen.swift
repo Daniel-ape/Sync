@@ -209,9 +209,9 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     func setSpeed(_ speed: Double) { self.speed = speed; player.rate = Float(speed) }
 
     func fetch(_ s: Subtitle) async throws {
-        guard let url = Web.url(s.url) else { throw EngineError("Undertexten har en ogiltig adress") }
+        guard let url = Web.url(s.url) else { throw EngineError("The subtitle has an invalid address") }
         let (data, response) = try await URLSession.shared.data(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else { throw EngineError("Undertexten gick inte att hämta") }
+        guard (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else { throw EngineError("The subtitle could not be downloaded") }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(s.lang)-\(UUID().uuidString.prefix(6)).srt")
         try data.write(to: file)
         await MainActor.run { addSubtitle(file) }
@@ -224,7 +224,7 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         func tracks(_ names: [Any], _ ids: [Any]) -> [Track] {
             zip(ids, names).compactMap { id, name in
                 guard let id = (id as? NSNumber)?.intValue, id >= 0 else { return nil }
-                return Track(id: id, name: name as? String ?? "Spår \(id)")
+                return Track(id: id, name: name as? String ?? "Track \(id)")
             }
         }
         audio = tracks(player.audioTrackNames, player.audioTrackIndexes)
@@ -323,7 +323,7 @@ private struct VLCPlayerScreen: View {
             if model.phase == .loading { ProgressView().controlSize(.large).tint(.white) }
             if controls { overlay.transition(.opacity) }
             if nearEnd {
-                Button { leave(.next) } label: { Label("Nästa avsnitt", systemImage: "forward.end.fill").font(.headline).padding(.horizontal, 18).frame(minHeight: 48).liquidGlass(in: Capsule(), tint: Theme.accent) }
+                Button { leave(.next) } label: { Label("Next episode", systemImage: "forward.end.fill").font(.headline).padding(.horizontal, 18).frame(minHeight: 48).liquidGlass(in: Capsule(), tint: Theme.accent) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(.trailing, 24).padding(.bottom, controls ? 160 : 28)
             }
@@ -341,7 +341,7 @@ private struct VLCPlayerScreen: View {
             case .playing: app.scrobble(.start, target, position: model.time, duration: model.duration)
             case .paused: save(); app.scrobble(.pause, target, position: model.time, duration: model.duration)
             case .ended: leave(app.preferences.autoNext && next != nil ? .next : .closed)
-            case .failed: leave(.failed("Filen gick inte att spela. Prova en annan källa."))
+            case .failed: leave(.failed("The file could not be played. Try another source."))
             case .loading: break
             }
         }
@@ -368,7 +368,7 @@ private struct VLCPlayerScreen: View {
         if let t = model.subtitles.first(where: { Language.matches($0.name, p.subtitleLanguage) }) { return model.pickSubtitle(t.id) }
         for _ in 0..<10 where found.isEmpty { try? await Task.sleep(nanoseconds: 500_000_000) }
         if let s = found.first(where: { $0.lang == p.subtitleLanguage }) {
-            do { try await model.fetch(s) } catch { app.packages.add(log: "warn", "Undertexter: \(error.localizedDescription)") }
+            do { try await model.fetch(s) } catch { app.packages.add(log: "warn", "Subtitles: \(error.localizedDescription)") }
         }
     }
 
@@ -423,15 +423,15 @@ private struct VLCPlayerScreen: View {
             .ignoresSafeArea().allowsHitTesting(false)
             VStack(spacing: 0) {
                 HStack(spacing: 14) {
-                    button("chevron.left", "Stäng") { leave(.closed) }
+                    button("chevron.left", "Close") { leave(.closed) }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(target.episode == nil ? target.title.name : "\(target.title.name) · \(target.label)").font(.headline).lineLimit(1)
                         Text(stream.name).font(.caption).opacity(0.7).lineLimit(1).truncationMode(.middle)
                     }
                     Spacer(minLength: 12)
-                    button("captions.bubble.fill", "Välj undertexter") { open(.subtitles) }
-                    button("music.note", "Välj ljudspår") { open(.audio) }
-                    button("gearshape.fill", "Hastighet") { open(.settings) }
+                    button("captions.bubble.fill", "Choose subtitles") { open(.subtitles) }
+                    button("music.note", "Choose audio track") { open(.audio) }
+                    button("gearshape.fill", "Speed") { open(.settings) }
                     CornerLogo()
                 }
                 Spacer()
@@ -445,17 +445,17 @@ private struct VLCPlayerScreen: View {
                     }
                     .font(.subheadline.monospacedDigit().weight(.semibold))
                     HStack(spacing: 0) {
-                        control("backward.end.fill", "Förra avsnittet", previous != nil) { leave(.previous) }
-                        control("gobackward.\(app.preferences.skip)", "Bakåt \(app.preferences.skip) sekunder") { model.seek(model.time - skip); showControls() }
+                        control("backward.end.fill", "Previous episode", previous != nil) { leave(.previous) }
+                        control("gobackward.\(app.preferences.skip)", "Back \(app.preferences.skip) seconds") { model.seek(model.time - skip); showControls() }
                         Button { model.toggle(); showControls() } label: {
                             Image(systemName: model.wantsPlay ? "pause.fill" : "play.fill").font(.title2.weight(.bold))
                                 .frame(maxWidth: .infinity, minHeight: 58)
                                 .background { RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.accent).frame(maxWidth: 220) }
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain).accessibilityLabel(model.wantsPlay ? "Pausa" : "Spela")
-                        control("goforward.\(app.preferences.skip)", "Framåt \(app.preferences.skip) sekunder") { model.seek(model.time + skip); showControls() }
-                        control("forward.end.fill", "Nästa avsnitt", next != nil) { leave(.next) }
+                        .buttonStyle(.plain).accessibilityLabel(model.wantsPlay ? "Pause" : "Play")
+                        control("goforward.\(app.preferences.skip)", "Forward \(app.preferences.skip) seconds") { model.seek(model.time + skip); showControls() }
+                        control("forward.end.fill", "Next episode", next != nil) { leave(.next) }
                     }
                 }
             }
@@ -511,7 +511,7 @@ private struct Timeline: View {
         .frame(height: 44)
         .accessibilityElement()
         .accessibilityLabel("Position")
-        .accessibilityValue("\(Int(time) / 60) av \(Int(duration) / 60) minuter")
+        .accessibilityValue("\(Int(time) / 60) of \(Int(duration) / 60) minutes")
         .accessibilityAdjustableAction { way in
             switch way {
             case .increment: move(min(time + step, duration), true)
@@ -526,7 +526,7 @@ private struct Timeline: View {
 private enum PlayerPanel: String, Identifiable {
     case subtitles, audio, settings
     var id: String { rawValue }
-    var name: String { ["subtitles": "Undertexter", "audio": "Språk", "settings": "Inställningar"][rawValue]! }
+    var name: String { ["subtitles": "Subtitles", "audio": "Language", "settings": "Settings"][rawValue]! }
 }
 
 private struct TrackSheet: View {
@@ -544,24 +544,24 @@ private struct TrackSheet: View {
             List {
                 switch panel {
                 case .audio:
-                    if model.audio.isEmpty { Text("Ljudspåren är inte lästa än. Vänta tills filmen har börjat och öppna igen.").foregroundStyle(Theme.dim) }
-                    if model.audio.count == 1 { Text("Den här filen har bara ett språk.").foregroundStyle(Theme.dim) }
+                    if model.audio.isEmpty { Text("The audio tracks are not loaded yet. Wait until playback starts and open this again.").foregroundStyle(Theme.dim) }
+                    if model.audio.count == 1 { Text("This file has only one language.").foregroundStyle(Theme.dim) }
                     Section { ForEach(model.audio) { t in row(t.name, model.audioID == t.id) { model.pickAudio(t.id) } } }
                 case .settings:
-                    Section("Hastighet") {
+                    Section("Speed") {
                         ForEach(PlaybackSpeed.all, id: \.self) { s in row(PlaybackSpeed.label(s), speed == s) { speed = s } }
                     }
                 case .subtitles:
-                    Section("I filen") {
-                        row("Av", model.subtitleID < 0) { model.pickSubtitle(-1) }
+                    Section("In the file") {
+                        row("Off", model.subtitleID < 0) { model.pickSubtitle(-1) }
                         ForEach(model.subtitles) { t in row(t.name, model.subtitleID == t.id) { model.pickSubtitle(t.id) } }
                     }
-                    Section("Synk") {
-                        Stepper(String(format: "Fördröjning %+.1f s", shift), onIncrement: { change(0.5) }, onDecrement: { change(-0.5) })
+                    Section("Sync") {
+                        Stepper(String(format: "Delay %+.1f s", shift), onIncrement: { change(0.5) }, onDecrement: { change(-0.5) })
                     }
-                    Section("Hämta") {
+                    Section("Download") {
                         if let error { Text(error).foregroundStyle(Theme.accent) }
-                        if found.isEmpty { Text("Inga hittades").foregroundStyle(Theme.dim) }
+                        if found.isEmpty { Text("None found").foregroundStyle(Theme.dim) }
                         ForEach(found.prefix(80)) { s in
                             Button { download(s) } label: {
                                 HStack {
@@ -580,7 +580,7 @@ private struct TrackSheet: View {
             }
             .navigationTitle(panel.name)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Klar") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .preferredColorScheme(.dark)
         .onAppear { shift = model.subtitleShift }
@@ -605,7 +605,7 @@ private struct TrackSheet: View {
 
 enum PlaybackSpeed {
     static let all = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
-    static func label(_ s: Double) -> String { s == 1 ? "Normal" : String(format: "%gx", s).replacingOccurrences(of: ".", with: ",") }
+    static func label(_ s: Double) -> String { s == 1 ? "Normal" : String(format: "%gx", s) }
 }
 
 /// Apple's player: only MP4 and HLS, but with AirPlay and picture in picture.
@@ -622,17 +622,17 @@ private struct NativePlayerScreen: View {
         AVController(player: player).ignoresSafeArea().background(Color.black)
             .overlay(alignment: .topLeading) {
                 Button { close(.closed) } label: { Image(systemName: "xmark").font(.headline).foregroundStyle(.white).frame(width: 48, height: 48).background(.black.opacity(0.5), in: Circle()) }
-                    .padding(.top, 60).padding(.leading, 16).accessibilityLabel("Stäng")
+                    .padding(.top, 60).padding(.leading, 16).accessibilityLabel("Close")
             }
             .onAppear {
-                guard let url = Web.url(stream.url) else { return close(.failed("Ogiltig adress")) }
+                guard let url = Web.url(stream.url) else { return close(.failed("Invalid address")) }
                 let options = stream.headers.map { ["AVURLAssetHTTPHeaderFieldsKey": $0 as Any] }
                 player.replaceCurrentItem(with: AVPlayerItem(asset: AVURLAsset(url: url, options: options)))
                 if let start = app.library.resumePoint(target) { player.seek(to: CMTime(seconds: start, preferredTimescale: 600)) }
                 player.play()
             }
             .onReceive(tick) { _ in
-                if player.currentItem?.status == .failed { close(.failed("Apples spelare klarar inte filen. Använd vanliga Spela.")) } else { save() }
+                if player.currentItem?.status == .failed { close(.failed("Apple's player can't handle this file. Use the normal Play.")) } else { save() }
             }
     }
     private func save() {

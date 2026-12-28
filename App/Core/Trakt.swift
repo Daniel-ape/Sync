@@ -22,17 +22,17 @@ struct TraktCatalog: Codable, Hashable, Identifiable {
     var paged: Bool { !path.hasPrefix("recommendations") && path != "movies/boxoffice" }
 
     static let standard = [
-        TraktCatalog(path: "shows/trending", name: "Serier alla tittar på nu", kind: .series),
-        TraktCatalog(path: "movies/trending", name: "Filmer alla tittar på nu", kind: .movie),
-        TraktCatalog(path: "recommendations/shows", name: "Serier för dig", kind: .series),
-        TraktCatalog(path: "recommendations/movies", name: "Filmer för dig", kind: .movie),
-        TraktCatalog(path: "shows/popular", name: "Populära serier på Trakt", kind: .series),
-        TraktCatalog(path: "movies/popular", name: "Populära filmer på Trakt", kind: .movie),
-        TraktCatalog(path: "shows/watched/weekly", name: "Mest sedda serier i veckan", kind: .series),
-        TraktCatalog(path: "movies/watched/weekly", name: "Mest sedda filmer i veckan", kind: .movie),
-        TraktCatalog(path: "shows/anticipated", name: "Efterlängtade serier", kind: .series),
-        TraktCatalog(path: "movies/anticipated", name: "Efterlängtade filmer", kind: .movie),
-        TraktCatalog(path: "movies/boxoffice", name: "Biotoppen", kind: .movie),
+        TraktCatalog(path: "shows/trending", name: "Series everyone is watching", kind: .series),
+        TraktCatalog(path: "movies/trending", name: "Movies everyone is watching", kind: .movie),
+        TraktCatalog(path: "recommendations/shows", name: "Series for you", kind: .series),
+        TraktCatalog(path: "recommendations/movies", name: "Movies for you", kind: .movie),
+        TraktCatalog(path: "shows/popular", name: "Popular series on Trakt", kind: .series),
+        TraktCatalog(path: "movies/popular", name: "Popular movies on Trakt", kind: .movie),
+        TraktCatalog(path: "shows/watched/weekly", name: "Most watched series this week", kind: .series),
+        TraktCatalog(path: "movies/watched/weekly", name: "Most watched movies this week", kind: .movie),
+        TraktCatalog(path: "shows/anticipated", name: "Anticipated series", kind: .series),
+        TraktCatalog(path: "movies/anticipated", name: "Anticipated movies", kind: .movie),
+        TraktCatalog(path: "movies/boxoffice", name: "Box office", kind: .movie),
     ]
 }
 
@@ -51,14 +51,14 @@ struct Trakt {
 
     private func signed(_ method: String, _ path: String, _ body: HTTP.Body = .none) async throws -> JSON {
         let (json, status) = try await call(method, path, body)
-        if status == 401 { throw EngineError("Trakt-inloggningen gäller inte längre. Anslut igen.") }
-        guard status < 400 || status == 409 else { throw EngineError("Trakt svarade med fel \(status)") }
+        if status == 401 { throw EngineError("Your Trakt sign-in is no longer valid. Connect again.") }
+        guard status < 400 || status == 409 else { throw EngineError("Trakt answered with error \(status)") }
         return json
     }
 
     func start() async throws -> DeviceCode {
         let (j, status) = try await call("POST", "/oauth/device/code", .json(["client_id": login.clientID]), signed: false)
-        guard status == 200, let code = j["device_code"].string, let user = j["user_code"].string else { throw EngineError("Trakt godkände inte Client ID") }
+        guard status == 200, let code = j["device_code"].string, let user = j["user_code"].string else { throw EngineError("Trakt did not accept the Client ID") }
         return DeviceCode(code: code, userCode: user, page: j["verification_url"].string ?? "https://trakt.tv/activate", interval: j["interval"].double ?? 5, expires: Date().addingTimeInterval(j["expires_in"].double ?? 600))
     }
 
@@ -68,17 +68,17 @@ struct Trakt {
         switch status {
         case 200: return filled(j)
         case 400, 429: return nil
-        case 401, 403: throw EngineError("Trakt godkände inte Client Secret")
-        case 410: throw EngineError("Koden har gått ut. Börja om.")
-        case 418: throw EngineError("Du nekade inloggningen på Trakt")
-        default: throw EngineError("Trakt svarade med fel \(status)")
+        case 401, 403: throw EngineError("Trakt did not accept the Client Secret")
+        case 410: throw EngineError("The code has expired. Start again.")
+        case 418: throw EngineError("You declined the sign-in on Trakt")
+        default: throw EngineError("Trakt answered with error \(status)")
         }
     }
 
     func refreshed() async throws -> TraktLogin {
         guard login.expires.timeIntervalSinceNow < 3600 else { return login }
         let (j, status) = try await call("POST", "/oauth/token", .json(["refresh_token": login.refresh, "client_id": login.clientID, "client_secret": login.clientSecret, "redirect_uri": "urn:ietf:wg:oauth:2.0:oob", "grant_type": "refresh_token"]), signed: false)
-        guard status == 200 else { throw EngineError("Trakt-inloggningen gäller inte längre. Anslut igen.") }
+        guard status == 200 else { throw EngineError("Your Trakt sign-in is no longer valid. Connect again.") }
         return filled(j)
     }
 
@@ -90,7 +90,7 @@ struct Trakt {
         return new
     }
 
-    func user() async throws -> String { try await signed("GET", "/users/settings")["user"]["username"].string ?? "Ansluten" }
+    func user() async throws -> String { try await signed("GET", "/users/settings")["user"]["username"].string ?? "Connected" }
 
     /// Trakt hands out long lists one page at a time, sometimes fewer than asked for. An empty page is the end.
     private func pages(_ path: String, limit: Int) async throws -> [JSON] {

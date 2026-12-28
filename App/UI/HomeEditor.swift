@@ -10,43 +10,43 @@ struct HomeEditor: View {
 
     var body: some View {
         List {
-            Section("Lägg till en rad") {
-                NavigationLink { TraktRows() } label: { source("Trakt", "Topplistor, för dig och egna listor", "arrow.triangle.2.circlepath") }
-                NavigationLink { TMDBRows() } label: { source("TMDB", "Trender, streamingtjänster, genrer och listor", "film.stack") }
-                NavigationLink { GenreRows() } label: { source("Genrer", "Populärt, nytt och bäst betyg", "theatermasks") }
-                NavigationLink { AddonRows() } label: { source("Stremio-tillägg", "Kataloger från ett tillägg", "puzzlepiece") }
-                NavigationLink { OwnRows() } label: { source("Eget", "Min lista och det du tittar på", "bookmark") }
+            Section("Add a row") {
+                NavigationLink { TraktRows() } label: { source("Trakt", "Top lists, picks for you and your own lists", "arrow.triangle.2.circlepath") }
+                NavigationLink { TMDBRows() } label: { source("TMDB", "Trends, streaming services, genres and lists", "film.stack") }
+                NavigationLink { GenreRows() } label: { source("Genres", "Popular, new and top rated", "theatermasks") }
+                NavigationLink { AddonRows() } label: { source("Addons", "Catalogs from an addon", "puzzlepiece") }
+                NavigationLink { OwnRows() } label: { source("Yours", "My list and what you're watching", "bookmark") }
             }
             Section {
                 ForEach(app.preferences.home) { row in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(row.name)
-                            Text(row.origin == .library || app.reaches(row) ? row.from : "\(row.from), inte ansluten").font(.caption).foregroundStyle(Theme.dim)
+                            Text(row.origin == .library || app.reaches(row) ? row.from : "\(row.from), not connected").font(.caption).foregroundStyle(Theme.dim)
                         }
                         Spacer()
                         Button { name = row.name; renaming = row } label: { Image(systemName: "pencil").frame(width: 44, height: 44) }
-                            .buttonStyle(.borderless).accessibilityLabel("Byt namn på \(row.name)")
+                            .buttonStyle(.borderless).accessibilityLabel("Rename \(row.name)")
                     }
                 }
                 .onMove { app.preferences.home.move(fromOffsets: $0, toOffset: $1) }
                 .onDelete { app.preferences.home.remove(atOffsets: $0) }
-            } header: { Text("Dina rader") } footer: { Text("Tryck på Ordna för att flytta eller ta bort. Du kan också svepa en rad åt vänster.") }
-            Section { Button("Återställ startsidan", role: .destructive) { resetting = true } }
+            } header: { Text("Your rows") } footer: { Text("Tap Edit to move or remove rows. You can also swipe a row to the left.") }
+            Section { Button("Reset Home", role: .destructive) { resetting = true } }
         }
         .environment(\.editMode, $mode)
         .scrollContentBackground(.hidden)
         .background(Theme.ink)
-        .navigationTitle("Rader på Hem")
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button(mode == .active ? "Klart" : "Ordna") { withAnimation { mode = mode == .active ? .inactive : .active } } } }
-        .alert("Byt namn på raden", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("Namn", text: $name)
-            Button("Avbryt", role: .cancel) {}
-            Button("Spara") { rename() }
+        .navigationTitle("Home rows")
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button(mode == .active ? "Done" : "Edit") { withAnimation { mode = mode == .active ? .inactive : .active } } } }
+        .alert("Rename row", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { rename() }
         }
-        .confirmationDialog("Återställ till raderna från början?", isPresented: $resetting, titleVisibility: .visible) {
-            Button("Återställ", role: .destructive) { app.preferences.homeRows = nil; app.preferences.hiddenRows = [] }
-        } message: { Text("Dina egna rader tas bort från Hem.") }
+        .confirmationDialog("Go back to the original rows?", isPresented: $resetting, titleVisibility: .visible) {
+            Button("Reset", role: .destructive) { app.preferences.homeRows = nil; app.preferences.hiddenRows = [] }
+        } message: { Text("Your own rows will be removed from Home.") }
     }
 
     private func source(_ name: String, _ text: String, _ icon: String) -> some View {
@@ -79,7 +79,7 @@ private struct AddLine: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityValue(on ? "Visas på Hem" : "Visas inte")
+        .accessibilityValue(on ? "Shown on Home" : "Not shown")
     }
 }
 
@@ -100,14 +100,14 @@ private struct LinkSection: View {
     @State private var message = ""
     var body: some View {
         Section {
-            TextField("Länk till en lista", text: $link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Lägg till listan") { add() }.disabled(link.isEmpty)
-        } header: { Text("Lista från en länk") } footer: { Text(message.isEmpty ? hint : message) }
+            TextField("Link to a list", text: $link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("Add list") { add() }.disabled(link.isEmpty)
+        } header: { Text("List from a link") } footer: { Text(message.isEmpty ? hint : message) }
     }
     private func add() {
-        guard let row = HomeEntry.link(link), row.origin == origin else { message = "Länken går inte till en lista. " + hint; return }
+        guard let row = HomeEntry.link(link), row.origin == origin else { message = "This link does not lead to a list. " + hint; return }
         if !app.preferences.home.contains(where: { $0.id == row.id }) { app.preferences.home.append(row) }
-        message = "\(row.name) är tillagd längst ner på Hem."
+        message = "\(row.name) was added at the bottom of Home."
         link = ""
     }
 }
@@ -120,17 +120,17 @@ struct TraktRows: View {
     var body: some View {
         RowPage(name: "Trakt") {
             if app.trakt?.isConnected != true {
-                Section { NavigationLink { TraktView() } label: { Text("Anslut Trakt") } } footer: { Text("Raderna visas när Trakt är anslutet.") }
+                Section { NavigationLink { TraktView() } label: { Text("Connect Trakt") } } footer: { Text("The rows appear once Trakt is connected.") }
             }
-            Section("Kataloger") { ForEach(TraktCatalog.standard) { AddLine(row: .trakt($0)) } }
+            Section("Catalogs") { ForEach(TraktCatalog.standard) { AddLine(row: .trakt($0)) } }
             if app.trakt?.isConnected == true {
-                Section("Dina och gillade listor") {
+                Section("Your lists and liked lists") {
                     if loading { ProgressView() }
                     ForEach(lists) { AddLine(row: .trakt($0)) }
-                    if !loading && lists.isEmpty { Text(problem ?? "Du har inga listor på Trakt.").foregroundStyle(Theme.dim) }
+                    if !loading && lists.isEmpty { Text(problem ?? "You have no lists on Trakt.").foregroundStyle(Theme.dim) }
                 }
             }
-            LinkSection(origin: .trakt, hint: "Till exempel trakt.tv/users/namn/lists/listans-namn, med https:// först.")
+            LinkSection(origin: .trakt, hint: "For example trakt.tv/users/name/lists/list-name, starting with https://.")
         }
         .task(id: app.trakt?.isConnected) {
             guard app.trakt?.isConnected == true else { return }
@@ -152,21 +152,21 @@ struct TMDBRows: View {
     var body: some View {
         RowPage(name: "TMDB") {
             if app.hasTMDB {
-                Section("Topplistor") { ForEach(TMDB.standard) { AddLine(row: $0) } }
+                Section("Top lists") { ForEach(TMDB.standard) { AddLine(row: $0) } }
                 Section {
-                    Picker("Visa", selection: $kind) { ForEach(Kind.allCases) { Text($0.label).tag($0) } }.pickerStyle(.segmented)
+                    Picker("Show", selection: $kind) { ForEach(Kind.allCases) { Text($0.label).tag($0) } }.pickerStyle(.segmented)
                     if !message.isEmpty { Text(message).foregroundStyle(Theme.dim) }
                 }
-                Section("Streamingtjänster") { ForEach(services) { AddLine(row: $0) } }
-                Section("Genrer") { ForEach(genres) { AddLine(row: $0) } }
-                LinkSection(origin: .tmdb, hint: "Till exempel https://www.themoviedb.org/list/123.")
-                Section { Button("Koppla från TMDB", role: .destructive) { Task { try? await app.setTMDB(nil) } } }
+                Section("Streaming services") { ForEach(services) { AddLine(row: $0) } }
+                Section("Genres") { ForEach(genres) { AddLine(row: $0) } }
+                LinkSection(origin: .tmdb, hint: "For example https://www.themoviedb.org/list/123.")
+                Section { Button("Disconnect TMDB", role: .destructive) { Task { try? await app.setTMDB(nil) } } }
             } else {
                 Section {
-                    SecureField("API-nyckel", text: $key)
-                    Button(busy ? "Kontrollerar…" : "Anslut") { connect() }.disabled(busy || key.isEmpty)
-                } footer: { Text(message.isEmpty ? "Nyckeln är gratis. Skapa ett konto på TMDB, öppna API under inställningarna och kopiera nyckeln hit. Den sparas bara på den här enheten." : message) }
-                Section { Link("Hämta nyckel på TMDB", destination: URL(string: "https://www.themoviedb.org/settings/api")!) }
+                    SecureField("API key", text: $key)
+                    Button(busy ? "Checking…" : "Connect") { connect() }.disabled(busy || key.isEmpty)
+                } footer: { Text(message.isEmpty ? "The key is free. Create a TMDB account, open API in its settings and copy the key here. It is stored only on this device." : message) }
+                Section { Link("Get a key from TMDB", destination: URL(string: "https://www.themoviedb.org/settings/api")!) }
             }
         }
         .task(id: "\(app.hasTMDB) \(kind.rawValue)") { await load() }
@@ -192,11 +192,11 @@ struct TMDBRows: View {
 private struct GenreRows: View {
     @State private var kind = Kind.series
     var body: some View {
-        RowPage(name: "Genrer") {
-            Section { Picker("Visa", selection: $kind) { ForEach(Kind.allCases) { Text($0.label).tag($0) } }.pickerStyle(.segmented) }
-            Section("Topplistor") { ForEach(HomeEntry.lists.filter { $0.kind == kind && $0.path.hasSuffix("|") }) { AddLine(row: $0) } }
-            Section("Genrer") {
-                ForEach(Catalog.genres, id: \.self) { g in AddLine(row: .catalog("\(Catalog.swedish[g] ?? g): \(kind.label.lowercased())", kind, .popular, g)) }
+        RowPage(name: "Genres") {
+            Section { Picker("Show", selection: $kind) { ForEach(Kind.allCases) { Text($0.label).tag($0) } }.pickerStyle(.segmented) }
+            Section("Top lists") { ForEach(HomeEntry.lists.filter { $0.kind == kind && $0.path.hasSuffix("|") }) { AddLine(row: $0) } }
+            Section("Genres") {
+                ForEach(Catalog.genres, id: \.self) { g in AddLine(row: .catalog("\(g): \(kind.label.lowercased())", kind, .popular, g)) }
             }
         }
     }
@@ -209,15 +209,15 @@ private struct AddonRows: View {
     @State private var message = ""
     @State private var busy = false
     var body: some View {
-        RowPage(name: "Stremio-tillägg") {
+        RowPage(name: "Addons") {
             Section {
-                TextField("Länk till manifest.json", text: $link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button(busy ? "Hämtar…" : "Visa kataloger") { fetch(link) }.disabled(busy || link.isEmpty)
-            } footer: { Text(message.isEmpty ? "Bara katalogen används. Tillägget läggs inte till som källa." : message) }
+                TextField("Link to manifest.json", text: $link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button(busy ? "Loading…" : "Show catalogs") { fetch(link) }.disabled(busy || link.isEmpty)
+            } footer: { Text(message.isEmpty ? "Only the catalog is used. The addon is not added as a source." : message) }
             if !app.addons.isEmpty {
-                Section("Tillägg du redan har") { ForEach(app.addons) { a in Button(a.name) { fetch(a.base) }.disabled(busy) } }
+                Section("Addons you already have") { ForEach(app.addons) { a in Button(a.name) { fetch(a.base) }.disabled(busy) } }
             }
-            if !found.isEmpty { Section("Kataloger") { ForEach(found) { AddLine(row: $0) } } }
+            if !found.isEmpty { Section("Catalogs") { ForEach(found) { AddLine(row: $0) } } }
         }
     }
     private func fetch(_ address: String) {
@@ -225,7 +225,7 @@ private struct AddonRows: View {
         Task {
             do {
                 found = try await AddonClient().catalogs(address)
-                message = found.isEmpty ? "Tillägget har inga kataloger som kan visas." : ""
+                message = found.isEmpty ? "This addon has no catalogs that can be shown." : ""
             } catch { found = []; message = error.localizedDescription }
             busy = false
         }
@@ -233,5 +233,5 @@ private struct AddonRows: View {
 }
 
 private struct OwnRows: View {
-    var body: some View { RowPage(name: "Eget") { Section { ForEach(HomeEntry.library) { AddLine(row: $0) } } } }
+    var body: some View { RowPage(name: "Yours") { Section { ForEach(HomeEntry.library) { AddLine(row: $0) } } } }
 }

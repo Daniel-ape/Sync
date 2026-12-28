@@ -46,7 +46,7 @@ struct HTTP {
             let (data, response) = try await URLSession.shared.data(for: request)
             return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
         } catch let error as URLError where error.code != .cancelled {
-            throw EngineError(error.code == .notConnectedToInternet ? "Ingen internetanslutning" : "Servern svarar inte (\(request.url?.host ?? ""))")
+            throw EngineError(error.code == .notConnectedToInternet ? "No internet connection" : "The server is not responding (\(request.url?.host ?? ""))")
         }
     }
 
@@ -63,7 +63,7 @@ struct HTTP {
     }
 
     func request(_ method: String = "GET", _ address: String, headers: [String: String] = [:], body: Body = .none, wait: Double = 25) async throws -> (JSON, Int) {
-        guard let url = Web.url(address) else { throw EngineError("Ogiltig adress") }
+        guard let url = Web.url(address) else { throw EngineError("Invalid address") }
         var request = URLRequest(url: url, timeoutInterval: wait)
         request.httpMethod = method
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }

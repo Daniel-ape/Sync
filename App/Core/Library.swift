@@ -15,7 +15,7 @@ struct Profile: Codable, Identifiable, Equatable {
     var color: Int
     /// Name of a drawn picture. Without one the first letter is shown.
     var avatar: String? = nil
-    static let first = Profile(id: "main", name: "Jag", color: 0)
+    static let first = Profile(id: "main", name: "Me", color: 0)
 }
 
 /// Everything worth saving outside the phone. Keys and logins are never part of it.

@@ -43,10 +43,10 @@ struct Release: Equatable {
         if has("atmos") { t.append("Atmos") }
         if has("truehd") { t.append("TrueHD") } else if has("dts(-?hd)?([ .]?ma)?|dts-?x") { t.append("DTS") } else if has("ddp?\\+?[ .]?[57][ .]1|e-?ac-?3") { t.append("Dolby 5.1") }
         if hevc { t.append("HEVC") }
-        if cam { t.append("Biokopia") }
+        if cam { t.append("Cinema copy") }
         tags = t
     }
-    var label: String { cam ? "CAM" : height == 2160 ? "4K" : height > 0 ? "\(height)p" : "Okänd" }
+    var label: String { cam ? "CAM" : height == 2160 ? "4K" : height > 0 ? "\(height)p" : "Unknown" }
 }
 
 struct Preferences: Codable, Equatable {
@@ -96,11 +96,13 @@ struct Preferences: Codable, Equatable {
         read(.resume, &resume); read(.skip, &skip); read(.speed, &speed); read(.audioLanguage, &audioLanguage); read(.externalPlayer, &externalPlayer)
         read(.subtitleLanguage, &subtitleLanguage); read(.autoSubtitles, &autoSubtitles); read(.subtitleSize, &subtitleSize)
         read(.posterSize, &posterSize); read(.startPage, &startPage); read(.hiddenRows, &hiddenRows); read(.homeRows, &homeRows); read(.prefetch, &prefetch); read(.rotation, &rotation)
+        hiddenRows = hiddenRows.map(OldNames.english)
+        homeRows = homeRows?.map { row in var row = row; row.name = OldNames.english(row.name); return row }
     }
 }
 
 enum Language {
-    static let all = [("swe", "Svenska"), ("fin", "Finska"), ("eng", "Engelska"), ("nor", "Norska"), ("dan", "Danska"), ("deu", "Tyska"), ("fra", "Franska"), ("spa", "Spanska")]
+    static let all = [("swe", "Swedish"), ("fin", "Finnish"), ("eng", "English"), ("nor", "Norwegian"), ("dan", "Danish"), ("deu", "German"), ("fra", "French"), ("spa", "Spanish")]
     private static let words = ["swe": ["swedish", "svenska"], "fin": ["finnish", "suomi", "finska"], "eng": ["english", "engelska"], "nor": ["norwegian", "norsk"], "dan": ["danish", "dansk"],
                                 "deu": ["german", "deutsch"], "fra": ["french", "français"], "spa": ["spanish", "español"]]
     /// Does a track name inside a file, such as "Track 2 - [Swedish]", speak this language?

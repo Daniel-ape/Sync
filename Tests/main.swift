@@ -57,7 +57,7 @@ check("best rated really is ordered", bestRated.map(\.id) == ["tt3", "tt1"], "\(
 let r = Release("Movie.2020.2160p.WEB-DL.DV.HDR10.DDP5.1.Atmos.x265")
 check("release tags", r.height == 2160 && r.hdr && r.dolbyVision && r.hevc && !r.cam && r.tags.contains("Atmos") && r.tags.contains("WEB"), "\(r)")
 check("cam", Release("Movie 2024 HDCAM 1080p").cam && Release("Movie.2024.TS.x264").cam && !Release("Its.Camp.Lights.1080p").cam)
-check("quality labels", Release("Film").label == "Okänd" && Release("Film 2160p").label == "4K" && Release("Film HDCAM 1080p").label == "CAM" && Release("Film 720p").label == "720p")
+check("quality labels", Release("Film").label == "Unknown" && Release("Film 2160p").label == "4K" && Release("Film HDCAM 1080p").label == "CAM" && Release("Film 720p").label == "720p")
 check("readable names", magnet("Show.S01E02.1080p.WEB-DL.DDP5.1.x264.mkv").readableName == "Show S01E02 1080p WEB-DL DDP5.1 x264", magnet("Show.S01E02.1080p.WEB-DL.DDP5.1.x264.mkv").readableName)
 check("readable names keep spaces", magnet("Mr. Robot (2015).mkv").readableName == "Mr. Robot (2015)")
 check("quality from source", Release("Film", quality: "4K").height == 2160)
@@ -108,7 +108,7 @@ let slow = Server { c in c.contains("addMagnet") ? (201, #"{"id":"T1"}"#) : c.co
 let e1 = await fails { try await client(.realDebrid, slow).stream(magnet(), movie) }
 check("real-debrid cleans up when not ready", e1 is NotCached && slow.calls.last == "DELETE https://api.real-debrid.com/rest/1.0/torrents/delete/T1", "\(slow.calls)")
 let e2 = await fails { try await client(.realDebrid, Server { _ in (401, "{}") }).account() }
-check("bad key", (e2 as? EngineError)?.message.contains("godkände inte") == true)
+check("bad key", (e2 as? EngineError)?.message.contains("did not accept") == true)
 
 let ad = Server { c in
     if c.contains("status") { return (200, #"{"status":"success","data":{"magnets":[{"id":5}]}}"#) }
@@ -148,7 +148,7 @@ let late = Server { c in
 let lateStream = try await client(.torBox, late).stream(magnet(), movie)
 check("torbox waits for a new file", lateStream.url == "https://cdn/late.mkv" && lists == 3 && links == 3)
 let gone = await fails { try await emptyBox.torBoxLink("1", "0") }
-check("torbox missing file is explained", gone is NotFound && gone?.localizedDescription.contains("hittar inte filen") == true)
+check("torbox missing file is explained", gone is NotFound && gone?.localizedDescription.contains("find the file") == true)
 let pm = Server { c in c.contains("cache/check") ? (200, #"{"status":"success","response":[false,true]}"#) : (200, #"{"status":"success","content":[{"path":"a/Show.S01E01.mkv","size":9,"link":"u1"},{"path":"a/Show.S01E02.mkv","size":5,"link":"https://cdn/pm.mkv"}]}"#) }
 let four = try await client(.premiumize, pm).stream(magnet(), s1e2)
 let pmHits = try await client(.premiumize, pm).cached(["x", "y"])
@@ -256,10 +256,12 @@ var mineHome = Preferences(); mineHome.hiddenRows = ["Action"]
 check("rows hidden earlier stay hidden", !mineHome.home.contains { $0.name == "Action" } && mineHome.home.count == HomeEntry.standard.count - 1)
 mineHome.home = [.trakt(shows), .catalog("Mina skräckisar", .movie, .popular, "Horror")]
 let again = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(mineHome))
-check("own rows are saved in order", again.home.map(\.name) == ["Serier alla tittar på nu", "Mina skräckisar"] && oldSettings.homeRows == nil)
+check("own rows are saved in order", again.home.map(\.name) == ["Series everyone is watching", "Mina skräckisar"] && oldSettings.homeRows == nil)
+let swedish = try JSONDecoder().decode(Preferences.self, from: Data(#"{"hiddenRows":["Populära filmer"],"homeRows":[{"name":"Serier alla tittar på nu","origin":"trakt","path":"shows/trending"},{"name":"Skräck: filmer","origin":"catalog","path":"top|Horror"},{"name":"Fredagsmys","origin":"library","path":"watchlist"}]}"#.utf8))
+check("rows saved in Swedish get English names", swedish.home.map(\.name) == ["Series everyone is watching", "Horror: movies", "Fredagsmys"] && swedish.hiddenRows == ["Popular movies"], "\(swedish.home.map(\.name))")
 check("list links", HomeEntry.link("https://trakt.tv/users/anna/lists/bra-filmer?sort=rank")?.path == "users/anna/lists/bra-filmer/items/movie,show"
       && HomeEntry.link("https://trakt.tv/users/anna/lists/bra-filmer")?.name == "Bra filmer" && HomeEntry.link("https://www.themoviedb.org/list/123-mys")?.path == "list/123"
-      && HomeEntry.link("https://www.themoviedb.org/list/123")?.name == "Lista från TMDB" && HomeEntry.link("https://trakt.tv/movies") == nil && HomeEntry.link("hej") == nil)
+      && HomeEntry.link("https://www.themoviedb.org/list/123")?.name == "List from TMDB" && HomeEntry.link("https://trakt.tv/movies") == nil && HomeEntry.link("hej") == nil)
 let tm = Server { c in
     if c.contains("/movie/11/external_ids") { return (200, #"{"imdb_id":"tt11"}"#) }
     if c.contains("/tv/12/external_ids") { return (200, #"{"imdb_id":"tt12"}"#) }
@@ -270,10 +272,10 @@ let tmTitles = try await TMDB(key: "K", http: tm.http).titles("discover/movie?wi
 check("tmdb row", tmTitles.map(\.id) == ["tt11", "tt12"] && tmTitles.map(\.kind) == [.movie, .series] && tmTitles[0].year == "2024" && tmTitles[0].poster == "https://image.tmdb.org/t/p/w342/p.jpg" && tm.calls[0].hasSuffix("discover/movie?with_genres=27&page=1&api_key=K"), "\(tm.calls)")
 let tmEnd = try await TMDB(key: "K", http: tm.http).titles("movie/popular", .movie, page: 3)
 let tmBad = await fails { try await TMDB(key: "K", http: Server { _ in (401, "{}") }.http).check() }
-check("tmdb end and bad key", tmEnd.isEmpty && (tmBad as? EngineError)?.message.contains("godkände inte") == true)
+check("tmdb end and bad key", tmEnd.isEmpty && (tmBad as? EngineError)?.message.contains("did not accept") == true)
 let stremio = Server { _ in (200, #"{"name":"T","catalogs":[{"type":"movie","id":"top","name":"Topp","extra":[{"name":"skip"}]},{"type":"movie","id":"s","extra":[{"name":"search","isRequired":true}]},{"type":"tv","id":"x"}]}"#) }
 let stremioRows = try await AddonClient(http: stremio.http).catalogs("https://a.b/manifest.json")
-check("add-on catalogs", stremioRows.map(\.name) == ["Topp: filmer"] && stremioRows[0].path == "https://a.b/catalog/movie/top")
+check("add-on catalogs", stremioRows.map(\.name) == ["Topp: movies"] && stremioRows[0].path == "https://a.b/catalog/movie/top")
 let waiting = try await Trakt(login: login, http: tr.http).poll(DeviceCode(code: "x", userCode: "y", page: "", interval: 5, expires: Date()))
 check("trakt waits for approval", waiting == nil)
 

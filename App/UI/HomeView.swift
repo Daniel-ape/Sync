@@ -22,13 +22,13 @@ struct HomeView: View {
                     ForEach(app.preferences.home) { row($0) }
                     if loaded.isEmpty {
                         if let error {
-                            Message(icon: "wifi.slash", heading: "Katalogen laddades inte", text: error, button: "Försök igen") { Task { await load(again: true) } }.padding(.top, 120)
+                            Message(icon: "wifi.slash", heading: "The catalog did not load", text: error, button: "Try again") { Task { await load(again: true) } }.padding(.top, 120)
                         } else if !finished {
                             ProgressView().frame(maxWidth: .infinity).padding(.top, 260)
                         }
                     }
                     if finished || !loaded.isEmpty {
-                        Button { editing = true } label: { Label("Anpassa startsidan", systemImage: "slider.horizontal.3") }
+                        Button { editing = true } label: { Label("Customize Home", systemImage: "slider.horizontal.3") }
                             .buttonStyle(MainButton(filled: false)).frame(maxWidth: 340).frame(maxWidth: .infinity).padding(.top, loaded.isEmpty ? 160 : 8)
                     }
                 }
@@ -39,7 +39,7 @@ struct HomeView: View {
             .background(Theme.ink)
             .overlay(alignment: .topTrailing) {
                 if width != .regular { Button(action: switchProfile) { ProfileMark(profile: app.profile, size: 36) }
-                    .frame(width: 48, height: 48).padding(.trailing, 12).accessibilityLabel("Byt profil, \(app.profile.name)") }
+                    .frame(width: 48, height: 48).padding(.trailing, 12).accessibilityLabel("Switch profile, \(app.profile.name)") }
             }
             .refreshable { await load(again: true) }
             .navigationDestination(for: Title.self) { DetailView(start: $0) }
@@ -48,7 +48,7 @@ struct HomeView: View {
         }
         .task(id: key) { await load(again: false) }
         .sheet(isPresented: $editing) {
-            NavigationStack { HomeEditor().toolbar { ToolbarItem(placement: .cancellationAction) { Button("Klar") { editing = false } } } }
+            NavigationStack { HomeEditor().toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { editing = false } } } }
         }
         .fullScreenCover(item: $resume) { SourcesView(target: $0, auto: app.preferences.autoPlay) }
     }
@@ -77,8 +77,8 @@ struct HomeView: View {
             HStack(spacing: 12) {
                 Image(systemName: "bolt.fill").foregroundStyle(Theme.accent)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Anslut din debrid-tjänst").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.paper)
-                    Text("Behövs för de flesta källor.").font(.caption).foregroundStyle(Theme.dim)
+                    Text("Connect your debrid service").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.paper)
+                    Text("Needed for most sources.").font(.caption).foregroundStyle(Theme.dim)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Theme.dim)
@@ -116,14 +116,14 @@ struct HomeView: View {
                     if let titles, !titles.isEmpty { loaded[entry.id] = titles }
                     if let reason {
                         problem = reason
-                        app.packages.add(log: "warn", "Hem, \(entry.name): \(reason)")
+                        app.packages.add(log: "warn", "Home, \(entry.name): \(reason)")
                     }
                 }
             }
             if Task.isCancelled { return }
         }
         finished = true
-        if loaded.isEmpty, !wanted.isEmpty { error = problem ?? "Inga titlar kom tillbaka." }
+        if loaded.isEmpty, !wanted.isEmpty { error = problem ?? "No titles came back." }
     }
 }
 
@@ -199,7 +199,7 @@ struct FactLine: View {
     var body: some View {
         HStack(spacing: 10) {
             if let rating = title.rating { Label(rating, systemImage: "star.fill").labelStyle(.titleAndIcon).foregroundStyle(Theme.gold) }
-            ForEach([title.year, title.runtime, title.genres.first.map { Catalog.swedish[$0] ?? $0 }].compactMap { $0 }, id: \.self) { Text($0) }
+            ForEach([title.year, title.runtime, title.genres.first.map { $0 }].compactMap { $0 }, id: \.self) { Text($0) }
         }
         .font(.footnote.weight(.medium))
         .foregroundStyle(Theme.paper.opacity(0.8))
@@ -221,7 +221,7 @@ struct ContinueRow: View {
                     LazyHStack(alignment: .top, spacing: 12) {
                         ForEach(items) { item in
                             Button { play(item.target) } label: { ContinueCard(item: item) }.buttonStyle(.plain)
-                                .contextMenu { Button("Ta bort härifrån", role: .destructive) { app.removeFromContinue(item) } }
+                                .contextMenu { Button("Remove from here", role: .destructive) { app.removeFromContinue(item) } }
                         }
                     }
                     .padding(.horizontal, 16)
@@ -246,7 +246,7 @@ struct ContinueCard: View {
                 .overlay(alignment: .bottom) { if item.fraction > 0 { Bar(value: item.fraction).padding(8) } }
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             Text(item.target.title.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.paper).lineLimit(1)
-            Text(item.target.episode != nil && item.position == 0 ? "Nästa: \(item.target.label)" : item.target.label).font(.caption).foregroundStyle(Theme.dim).lineLimit(1)
+            Text(item.target.episode != nil && item.position == 0 ? "Next: \(item.target.label)" : item.target.label).font(.caption).foregroundStyle(Theme.dim).lineLimit(1)
         }
         .frame(width: size.width, alignment: .leading)
     }

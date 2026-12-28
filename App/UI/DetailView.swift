@@ -34,7 +34,7 @@ struct DetailView: View {
                             FactLine(title: title)
                             if let full, full.kind == .series {
                                 let count = app.library.seen(nil, of: full)
-                                Text("\(full.seasons.filter { $0 > 0 }.count) säsonger · \(count.seen) av \(count.all) avsnitt sedda").font(.footnote.weight(.medium)).foregroundStyle(Theme.dim)
+                                Text("\(full.seasons.filter { $0 > 0 }.count) seasons · \(count.seen) of \(count.all) episodes watched").font(.footnote.weight(.medium)).foregroundStyle(Theme.dim)
                             }
                         }
                         .padding(.horizontal, side)
@@ -69,16 +69,16 @@ struct DetailView: View {
             if !Task.isCancelled, let target { app.prefetch(target) }
         }
         .sheet(isPresented: $info) { InfoSheet(title: title) }
-        .confirmationDialog("Glömma allt du sett av \(title.name)?", isPresented: $forgetting, titleVisibility: .visible) {
-            Button("Glöm position och historik", role: .destructive) { app.forget(title) }
-        } message: { Text("Gäller bara den här appen. Trakt ändras inte.") }
+        .confirmationDialog("Forget everything you've watched of \(title.name)?", isPresented: $forgetting, titleVisibility: .visible) {
+            Button("Forget position and history", role: .destructive) { app.forget(title) }
+        } message: { Text("Only affects this app. Trakt is not changed.") }
         .fullScreenCover(item: $play) { SourcesView(target: $0.target, auto: $0.auto) }
     }
 
     @ViewBuilder private var clips: some View {
         if !title.trailers.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Trailrar och klipp").font(Theme.display(24)).foregroundStyle(Theme.paper)
+                Text("Trailers and clips").font(Theme.display(24)).foregroundStyle(Theme.paper)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {
                         ForEach(Array(title.trailers.prefix(8).enumerated()), id: \.element) { number, id in
@@ -88,7 +88,7 @@ struct DetailView: View {
                                     .overlay { Image(systemName: "play.fill").font(.title2).foregroundStyle(.white).shadow(radius: 6) }
                                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             }
-                            .buttonStyle(.plain).accessibilityLabel("Klipp \(number + 1), öppnas på YouTube")
+                            .buttonStyle(.plain).accessibilityLabel("Clip \(number + 1), opens on YouTube")
                         }
                     }
                 }
@@ -102,34 +102,34 @@ struct DetailView: View {
             HStack(spacing: 0) {
                 Button { begin(target) } label: { rowLabel(playLabel, "play.fill") }.buttonStyle(.plain).disabled(target == nil)
                 if let full, let episode = target?.episode {
-                    step("backward.end.fill", "Förra avsnittet", full.episode(before: episode), full)
-                    step("forward.end.fill", "Nästa avsnitt", full.episode(after: episode), full)
+                    step("backward.end.fill", "Previous episode", full.episode(before: episode), full)
+                    step("forward.end.fill", "Next episode", full.episode(after: episode), full)
                     Button {
                         if let any = full.episodes.filter({ $0.season > 0 && $0.isOut }).randomElement() { begin(Target(title: full, episode: any)) }
                     } label: { Image(systemName: "shuffle").font(.headline).frame(width: 48, height: 54).contentShape(Rectangle()) }
-                        .buttonStyle(.plain).accessibilityLabel("Slumpa ett avsnitt")
+                        .buttonStyle(.plain).accessibilityLabel("Random episode")
                 }
             }
             .foregroundStyle(Theme.paper)
             .background(Theme.accent, in: Capsule())
             Button { app.toggleList(title) } label: {
-                rowLabel(app.library.isListed(title) ? "I min lista" : "Lägg i min lista", app.library.isListed(title) ? "bookmark.fill" : "bookmark")
+                rowLabel(app.library.isListed(title) ? "In my list" : "Add to my list", app.library.isListed(title) ? "bookmark.fill" : "bookmark")
             }
             .buttonStyle(.plain)
             if let full, full.kind == .series {
-                NavigationLink { EpisodesView(full: full) } label: { rowLabel("Fler avsnitt", "rectangle.stack.fill") }.buttonStyle(.plain)
+                NavigationLink { EpisodesView(full: full) } label: { rowLabel("More episodes", "rectangle.stack.fill") }.buttonStyle(.plain)
             }
-            Button { info = true } label: { rowLabel("Mer information", "info.circle") }.buttonStyle(.plain)
+            Button { info = true } label: { rowLabel("More information", "info.circle") }.buttonStyle(.plain)
             Menu {
                 if let target {
-                    Button { play = PlayRequest(target: target, auto: !app.preferences.autoPlay) } label: { Label(app.preferences.autoPlay ? "Välj källa" : "Spela bästa källan direkt", systemImage: "bolt") }
+                    Button { play = PlayRequest(target: target, auto: !app.preferences.autoPlay) } label: { Label(app.preferences.autoPlay ? "Choose source" : "Play best source now", systemImage: "bolt") }
                     Button { app.setWatched(target, !app.library.isWatched(target), full: title) } label: {
-                        Label((app.library.isWatched(target) ? "Markera som osedd" : "Markera som sedd") + (target.episode.map { ": \($0.code)" } ?? ""), systemImage: "checkmark.circle")
+                        Label((app.library.isWatched(target) ? "Mark as unwatched" : "Mark as watched") + (target.episode.map { ": \($0.code)" } ?? ""), systemImage: "checkmark.circle")
                     }
                 }
-                if let item = app.library.progress[title.id] { Button { app.removeFromContinue(item) } label: { Label("Ta bort från Tittar på", systemImage: "xmark.circle") } }
-                Button(role: .destructive) { forgetting = true } label: { Label("Glöm historiken", systemImage: "trash") }
-            } label: { rowLabel("Hantera", "slider.horizontal.3") }
+                if let item = app.library.progress[title.id] { Button { app.removeFromContinue(item) } label: { Label("Remove from Watching", systemImage: "xmark.circle") } }
+                Button(role: .destructive) { forgetting = true } label: { Label("Forget history", systemImage: "trash") }
+            } label: { rowLabel("Manage", "slider.horizontal.3") }
         }
         .frame(maxWidth: 440)
     }
@@ -158,8 +158,8 @@ struct DetailView: View {
     }
 
     private var playLabel: String {
-        guard let target else { return "Laddar…" }
-        let verb = app.library.resumePoint(target) == nil ? "Spela" : "Fortsätt"
+        guard let target else { return "Loading…" }
+        let verb = app.library.resumePoint(target) == nil ? "Play" : "Resume"
         return target.episode.map { "\(verb) \($0.code)" } ?? verb
     }
 }
@@ -168,9 +168,9 @@ private struct InfoSheet: View {
     @Environment(\.dismiss) private var dismiss
     let title: Title
     private var facts: [(String, String)] {
-        [("Premiär", title.released?.formatted(date: .long, time: .omitted) ?? title.year), ("Längd", title.runtime), ("Betyg på IMDb", title.rating),
-         ("Genre", list(title.genres.map { Catalog.swedish[$0] ?? $0 })), ("Regi", list(title.directors)), ("Manus", list(title.writers)),
-         ("Skådespelare", list(title.cast)), ("Land", title.country), ("Priser", title.awards)].compactMap { name, value in value.map { (name, $0) } }
+        [("Released", title.released?.formatted(date: .long, time: .omitted) ?? title.year), ("Runtime", title.runtime), ("IMDb rating", title.rating),
+         ("Genre", list(title.genres.map { $0 })), ("Director", list(title.directors)), ("Writer", list(title.writers)),
+         ("Cast", list(title.cast)), ("Country", title.country), ("Awards", title.awards)].compactMap { name, value in value.map { (name, $0) } }
     }
     private func list(_ names: [String]) -> String? { names.isEmpty ? nil : names.joined(separator: ", ") }
     var body: some View {
@@ -185,7 +185,7 @@ private struct InfoSheet: View {
                 }
             }
             .navigationTitle(title.name).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Klar") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .preferredColorScheme(.dark)
     }

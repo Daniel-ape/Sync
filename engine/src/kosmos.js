@@ -36,11 +36,11 @@ export async function loadKosmos(code) {
   const module = { exports: {} };
   const require = (name) => {
     if (name === 'package-sdk') return { SourceTypes, testEnv: env };
-    throw new Error(`modulen "${name}" finns inte`);
+    throw new Error(`module "${name}" does not exist`);
   };
   new Function('module', 'exports', 'require', 'env', code)(module, module.exports, require, env);
   const e = module.exports;
   const pkg = e.providerPackage || e['provider-package']?.providerPackage || globalThis['provider-package']?.providerPackage;
-  if (typeof pkg?.createProviderMetadata !== 'function') throw new Error('paketet följer inte dagens Kosmos-format (providerPackage saknas)');
+  if (typeof pkg?.createProviderMetadata !== 'function') throw new Error('the package does not follow the current Kosmos format (providerPackage is missing)');
   return (await pkg.createProviderMetadata()).map((m) => new KosmosProvider(pkg, m));
 }

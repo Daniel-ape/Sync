@@ -3,7 +3,7 @@ import Foundation
 enum Kind: String, Codable, CaseIterable, Identifiable {
     case movie, series
     var id: String { rawValue }
-    var label: String { self == .movie ? "Filmer" : "Serier" }
+    var label: String { self == .movie ? "Movies" : "Series" }
 }
 
 struct Episode: Codable, Hashable, Identifiable {
@@ -98,7 +98,6 @@ struct Catalog {
     enum List: String { case popular = "top", rated, new = "year" }
 
     static let genres = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Mystery", "Romance", "Sci-Fi", "Sport", "Thriller", "War", "Western"]
-    static let swedish = ["Action": "Action", "Adventure": "Äventyr", "Animation": "Animerat", "Comedy": "Komedi", "Crime": "Kriminal", "Documentary": "Dokumentär", "Drama": "Drama", "Family": "Familj", "Fantasy": "Fantasy", "History": "Historia", "Horror": "Skräck", "Mystery": "Mysterium", "Romance": "Romantik", "Sci-Fi": "Sci-fi", "Sport": "Sport", "Thriller": "Thriller", "War": "Krig", "Western": "Western", "Biography": "Biografi"]
 
     func list(_ kind: Kind, _ list: List, genre: String? = nil, skip: Int = 0) async throws -> [Title] {
         // Cinemeta's own "imdbRating" list is not ordered by rating, so rank the most popular titles here.
@@ -110,7 +109,7 @@ struct Catalog {
                 let have = Set(all.map(\.id))
                 all += page.filter { !have.contains($0.id) }
             }
-            guard !all.isEmpty else { throw EngineError("Katalogen svarar inte") }
+            guard !all.isEmpty else { throw EngineError("The catalog is not responding") }
             return all.filter { $0.rating != nil }.sorted { (Double($0.rating!) ?? 0) > (Double($1.rating!) ?? 0) }
         }
         var extra: [String] = []
@@ -126,14 +125,14 @@ struct Catalog {
 
     func fetch(_ address: String, _ kind: Kind) async throws -> [Title] {
         let (json, status) = try await http.request("GET", address)
-        guard status == 200 else { throw EngineError("Katalogen svarade med fel \(status)") }
+        guard status == 200 else { throw EngineError("The catalog answered with error \(status)") }
         var seen = Set<String>()
         return json["metas"].array.compactMap { Catalog.title($0, kind) }.filter { seen.insert($0.id).inserted }
     }
 
     func details(_ id: String, _ kind: Kind) async throws -> Title {
         let (json, status) = try await http.request("GET", "\(base)/meta/\(kind.rawValue)/\(id).json")
-        guard status == 200, let title = Catalog.title(json["meta"], kind) else { throw EngineError("Titeln hittades inte i katalogen") }
+        guard status == 200, let title = Catalog.title(json["meta"], kind) else { throw EngineError("The title was not found in the catalog") }
         return title
     }
 
@@ -161,7 +160,7 @@ struct Catalog {
         if kind == .series {
             t.episodes = m["videos"].array.compactMap { v in
                 guard let season = v["season"].int, let number = v["number"].int ?? v["episode"].int else { return nil }
-                return Episode(season: season, number: number, name: v["name"].string ?? v["title"].string ?? "Avsnitt \(number)",
+                return Episode(season: season, number: number, name: v["name"].string ?? v["title"].string ?? "Episode \(number)",
                                overview: v["overview"].string ?? v["description"].string, thumbnail: v["thumbnail"].string,
                                aired: (v["firstAired"].string ?? v["released"].string).flatMap(date))
             }

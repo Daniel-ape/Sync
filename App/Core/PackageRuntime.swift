@@ -27,7 +27,7 @@ final class PackageRuntime: NSObject, URLSessionTaskDelegate {
     init(packageID: String, onLog: @escaping (String, String) -> Void) throws {
         guard let context = JSContext(),
               let file = Bundle.main.url(forResource: "engine", withExtension: "js") else {
-            throw EngineError("Motorn kunde inte startas")
+            throw EngineError("The engine could not be started")
         }
         self.context = context
         self.storageKey = "package-storage." + packageID
@@ -37,7 +37,7 @@ final class PackageRuntime: NSObject, URLSessionTaskDelegate {
         session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
         let script = try String(contentsOf: file, encoding: .utf8)
         queue.sync {
-            context.exceptionHandler = { _, error in onLog("error", error?.toString() ?? "okänt JavaScript-fel") }
+            context.exceptionHandler = { _, error in onLog("error", error?.toString() ?? "unknown JavaScript error") }
             installHost()
             context.evaluateScript(script, withSourceURL: file)
         }
@@ -53,7 +53,7 @@ final class PackageRuntime: NSObject, URLSessionTaskDelegate {
                 let id = nextCall
                 nextCall += 1
                 guard let engine = engineObject() else {
-                    continuation.resume(throwing: EngineError("Motorn startade inte"))
+                    continuation.resume(throwing: EngineError("The engine did not start"))
                     return
                 }
                 waiting[id] = continuation
@@ -116,7 +116,7 @@ final class PackageRuntime: NSObject, URLSessionTaskDelegate {
     private func request(_ id: Int, _ json: String) {
         guard let info = try? JSONDecoder().decode(HTTPRequest.self, from: Data(json.utf8)),
               let url = Web.url(info.url) else {
-            queue.async { [weak self] in self?.finish(id, ["error": "Ogiltig adress"]) }
+            queue.async { [weak self] in self?.finish(id, ["error": "Invalid address"]) }
             return
         }
         var request = URLRequest(url: url, timeoutInterval: info.timeout / 1000)
@@ -132,7 +132,7 @@ final class PackageRuntime: NSObject, URLSessionTaskDelegate {
             } else if let response = response as? HTTPURLResponse {
                 let data = data ?? Data()
                 if data.count > Self.maxBytes {
-                    answer["error"] = "Svaret är för stort"
+                    answer["error"] = "The response is too large"
                 } else {
                     var headers: [String: String] = [:]
                     for (name, value) in response.allHeaderFields { headers["\(name)"] = "\(value)" }
@@ -146,7 +146,7 @@ final class PackageRuntime: NSObject, URLSessionTaskDelegate {
                     }
                 }
             } else {
-                answer["error"] = "Inget svar"
+                answer["error"] = "No response"
             }
             self?.queue.async { [weak self] in self?.finish(id, answer) }
         }

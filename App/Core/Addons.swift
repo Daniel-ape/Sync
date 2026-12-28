@@ -31,10 +31,10 @@ struct AddonClient {
     func load(_ link: String) async throws -> Addon {
         let address = AddonClient.manifest(link)
         let (m, status) = try await http.request("GET", address)
-        guard status == 200, let name = m["name"].string else { throw EngineError("Länken är inget Stremio-tillägg") }
+        guard status == 200, let name = m["name"].string else { throw EngineError("This link is not a Stremio addon") }
         let resources = m["resources"].array.compactMap { $0.string ?? $0["name"].string }
         let addon = Addon(base: String(address.dropLast("/manifest.json".count)), name: name, streams: resources.contains("stream"), subtitles: resources.contains("subtitles"))
-        guard addon.streams || addon.subtitles else { throw EngineError("Tillägget har varken källor eller undertexter") }
+        guard addon.streams || addon.subtitles else { throw EngineError("This addon has neither sources nor subtitles") }
         return addon
     }
 
@@ -42,7 +42,7 @@ struct AddonClient {
 
     func sources(_ addon: Addon, _ target: Target) async throws -> [Source] {
         let (json, status) = try await http.request("GET", "\(addon.base)/stream/\(path(target))", wait: 15)
-        guard status == 200 else { throw EngineError("fel \(status)") }
+        guard status == 200 else { throw EngineError("error \(status)") }
         return json["streams"].array.compactMap { s in
             let text = [s["name"].string, s["title"].string ?? s["description"].string].compactMap { $0 }.joined(separator: "\n")
             let file = s["behaviorHints"]["filename"].string

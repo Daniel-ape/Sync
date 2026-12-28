@@ -34,7 +34,7 @@ final class PackageStore: ObservableObject {
         case "vendor":
             return .vendor(info.name ?? "Vendor", info.packages ?? [])
         case "manifest":
-            guard let url = info.url, let type = info.type else { throw EngineError("Manifestet saknar adress till paketet") }
+            guard let url = info.url, let type = info.type else { throw EngineError("The manifest has no address for the package") }
             let content = try await download(url)
             try await install(InstalledPackage(id: info.id ?? address, name: info.name ?? address, type: type, version: info.version ?? 0,
                                                source: address, enabled: true, accounts: info.accounts ?? []), text: content)
@@ -69,9 +69,9 @@ final class PackageStore: ObservableObject {
     }
 
     private func download(_ address: String) async throws -> String {
-        guard let url = Web.url(address) else { throw EngineError("Länken är inte en webbadress") }
+        guard let url = Web.url(address) else { throw EngineError("The link is not a web address") }
         let (data, response) = try await URLSession.shared.data(for: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25))
-        if let code = (response as? HTTPURLResponse)?.statusCode, !(200..<300).contains(code) { throw EngineError("Servern svarade med fel \(code)") }
+        if let code = (response as? HTTPURLResponse)?.statusCode, !(200..<300).contains(code) { throw EngineError("The server answered with error \(code)") }
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -86,7 +86,7 @@ final class PackageStore: ObservableObject {
             saved.providers = result.providers
             saved.needsAppToken = result.needsAppToken
             try save(saved, text: text)
-            add(log: "info", "\(package.name): \(result.providers.count) källor (\(result.providers.joined(separator: ", ")))")
+            add(log: "info", "\(package.name): \(result.providers.count) sources (\(result.providers.joined(separator: ", ")))")
         } catch {
             runtime.close()
             throw error
@@ -142,7 +142,7 @@ final class PackageStore: ObservableObject {
                     setEnabled(now, on)
                     if now.version != before { changed += 1 }
                 }
-            } catch { add(log: "warn", "\(package.name) kunde inte uppdateras: \(error.localizedDescription)") }
+            } catch { add(log: "warn", "\(package.name) could not be updated: \(error.localizedDescription)") }
         }
         return changed
     }
@@ -190,17 +190,17 @@ final class PackageStore: ObservableObject {
                 if let error = r.error {
                     add(log: "error", "\(r.provider): \(error)")
                 } else {
-                    add(log: "info", "\(r.provider): \(r.sources.count) länkar på \(r.ms) ms" + (r.dropped > 0 ? " (\(r.dropped) ogiltiga eller dubbletter)" : ""))
+                    add(log: "info", "\(r.provider): \(r.sources.count) links in \(r.ms) ms" + (r.dropped > 0 ? " (\(r.dropped) invalid or duplicates)" : ""))
                 }
                 found([r])
             }
             let result = try await work.value
             if result.reports.isEmpty {
-                add(log: "warn", "\(package.name): stöder inte den här typen av sökning")
-                empty("Stöder inte \(request.type == "movie" ? "filmer" : "serier")")
+                add(log: "warn", "\(package.name): does not support this kind of search")
+                empty("Does not support \(request.type == "movie" ? "movies" : "series")")
             }
             if package.needsAppToken == true, links == 0 {
-                let text = "Paketet \(package.name) använder Synclers egen inloggningsnyckel, som Sync inte har"
+                let text = "The package \(package.name) uses Syncler's own sign-in key, which Sync does not have"
                 add(log: "error", text)
                 empty(text)
             }

@@ -130,7 +130,7 @@ await test('an episode also looks for season packs, one failing does not hide th
 });
 await test('clear errors for old or wrong files', async () => {
   const r = runtime(() => '');
-  await assert.rejects(r.call('classify', { text: '<html>hej' }), /varken/);
+  await assert.rejects(r.call('classify', { text: '<html>hej' }), /neither/);
   await assert.rejects(r.call('load', { type: 'kosmos', text: 'var x=1' }), /providerPackage saknas/);
 });
 console.log(`\n${ok} klarade, ${bad} fel`); process.exit(bad ? 1 : 0);

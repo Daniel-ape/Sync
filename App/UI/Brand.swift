@@ -87,7 +87,7 @@ struct StartAnimation: View {
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: done)
-        .accessibilityElement(children: .ignore).accessibilityLabel("Sync startar")
+        .accessibilityElement(children: .ignore).accessibilityLabel("Sync is starting")
         .task {
             if still {
                 (drawn, dots, name) = (1, true, true)

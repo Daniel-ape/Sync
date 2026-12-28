@@ -10,22 +10,22 @@ struct HomeEntry: Codable, Hashable, Identifiable {
     var kind: Kind? = nil
     var id: String { origin.rawValue + ":" + path + ":" + (kind?.rawValue ?? "") }
 
-    var from: String { ["library": "Eget", "catalog": "Cinemeta", "trakt": "Trakt", "tmdb": "TMDB", "addon": "Stremio-tillägg"][origin.rawValue]! }
+    var from: String { ["library": "Yours", "catalog": "Cinemeta", "trakt": "Trakt", "tmdb": "TMDB", "addon": "Addons"][origin.rawValue]! }
 
     static func catalog(_ name: String, _ kind: Kind, _ list: Catalog.List = .popular, _ genre: String = "") -> HomeEntry {
         HomeEntry(name: name, origin: .catalog, path: list.rawValue + "|" + genre, kind: kind)
     }
     static func trakt(_ c: TraktCatalog) -> HomeEntry { HomeEntry(name: c.name, origin: .trakt, path: c.path, kind: c.kind) }
 
-    static let library = [HomeEntry(name: "Serier du tittar på", origin: .library, path: "continue", kind: .series),
-                          HomeEntry(name: "Filmer du tittar på", origin: .library, path: "continue", kind: .movie),
-                          HomeEntry(name: "Min lista", origin: .library, path: "watchlist")]
+    static let library = [HomeEntry(name: "Continue watching: series", origin: .library, path: "continue", kind: .series),
+                          HomeEntry(name: "Continue watching: movies", origin: .library, path: "continue", kind: .movie),
+                          HomeEntry(name: "My list", origin: .library, path: "watchlist")]
     static let lists: [HomeEntry] = [
-        catalog("Populära serier", .series), catalog("Populära filmer", .movie), catalog("Nya serier", .series, .new), catalog("Nya filmer", .movie, .new),
-        catalog("Populära serier med bäst betyg", .series, .rated), catalog("Populära filmer med bäst betyg", .movie, .rated),
-        catalog("Action", .movie, .popular, "Action"), catalog("Kriminalserier", .series, .popular, "Crime"), catalog("Komedi", .movie, .popular, "Comedy"),
-        catalog("Sci-fi", .movie, .popular, "Sci-Fi"), catalog("Thriller", .movie, .popular, "Thriller"), catalog("Skräck", .movie, .popular, "Horror"),
-        catalog("Familj", .movie, .popular, "Family"), catalog("Animerade serier", .series, .popular, "Animation"), catalog("Dokumentärer", .movie, .popular, "Documentary")]
+        catalog("Popular series", .series), catalog("Popular movies", .movie), catalog("New series", .series, .new), catalog("New movies", .movie, .new),
+        catalog("Top rated popular series", .series, .rated), catalog("Top rated popular movies", .movie, .rated),
+        catalog("Action", .movie, .popular, "Action"), catalog("Crime series", .series, .popular, "Crime"), catalog("Comedy", .movie, .popular, "Comedy"),
+        catalog("Sci-fi", .movie, .popular, "Sci-Fi"), catalog("Thriller", .movie, .popular, "Thriller"), catalog("Horror", .movie, .popular, "Horror"),
+        catalog("Family", .movie, .popular, "Family"), catalog("Animated series", .series, .popular, "Animation"), catalog("Documentaries", .movie, .popular, "Documentary")]
     /// What Home shows until the person changes it.
     static let standard = library + TraktCatalog.standard.prefix(4).map(trakt) + lists
 
@@ -37,12 +37,12 @@ struct HomeEntry: Codable, Hashable, Identifiable {
             return HomeEntry(name: pretty(parts[3]), origin: .trakt, path: "users/\(parts[1])/lists/\(parts[3])/items/movie,show")
         }
         if host.hasSuffix("trakt.tv"), parts.count >= 2, parts[0] == "lists" {
-            return HomeEntry(name: "Lista från Trakt", origin: .trakt, path: "lists/\(parts[1])/items/movie,show")
+            return HomeEntry(name: "List from Trakt", origin: .trakt, path: "lists/\(parts[1])/items/movie,show")
         }
         if host.hasSuffix("themoviedb.org"), parts.count >= 2, parts[0] == "list" {
             // The address reads "list/123-name".
             let id = parts[1].prefix { $0.isNumber }, name = parts[1].dropFirst(id.count + 1)
-            return id.isEmpty ? nil : HomeEntry(name: name.isEmpty ? "Lista från TMDB" : pretty(String(name)), origin: .tmdb, path: "list/\(id)")
+            return id.isEmpty ? nil : HomeEntry(name: name.isEmpty ? "List from TMDB" : pretty(String(name)), origin: .tmdb, path: "list/\(id)")
         }
         return nil
     }
@@ -52,20 +52,85 @@ struct HomeEntry: Codable, Hashable, Identifiable {
     }
 }
 
+/// The app was in Swedish up to 1.10. Rows saved then get their English name, and names people wrote themselves are left alone.
+enum OldNames {
+    private static let rows = [
+        "Serier du tittar på": "Continue watching: series",
+        "Filmer du tittar på": "Continue watching: movies",
+        "Min lista": "My list",
+        "Populära serier": "Popular series",
+        "Populära filmer": "Popular movies",
+        "Nya serier": "New series",
+        "Nya filmer": "New movies",
+        "Populära serier med bäst betyg": "Top rated popular series",
+        "Populära filmer med bäst betyg": "Top rated popular movies",
+        "Kriminalserier": "Crime series",
+        "Komedi": "Comedy",
+        "Skräck": "Horror",
+        "Familj": "Family",
+        "Animerade serier": "Animated series",
+        "Dokumentärer": "Documentaries",
+        "Lista från Trakt": "List from Trakt",
+        "Trendar i veckan: serier": "Trending this week: series",
+        "Trendar i veckan: filmer": "Trending this week: movies",
+        "Populära serier på TMDB": "Popular series on TMDB",
+        "Populära filmer på TMDB": "Popular movies on TMDB",
+        "Högst betyg: serier": "Top rated: series",
+        "Högst betyg: filmer": "Top rated: movies",
+        "Serier som sänds nu": "Series on the air",
+        "Kommande filmer": "Upcoming movies",
+        "Serier alla tittar på nu": "Series everyone is watching",
+        "Filmer alla tittar på nu": "Movies everyone is watching",
+        "Serier för dig": "Series for you",
+        "Filmer för dig": "Movies for you",
+        "Populära serier på Trakt": "Popular series on Trakt",
+        "Populära filmer på Trakt": "Popular movies on Trakt",
+        "Mest sedda serier i veckan": "Most watched series this week",
+        "Mest sedda filmer i veckan": "Most watched movies this week",
+        "Efterlängtade serier": "Anticipated series",
+        "Efterlängtade filmer": "Anticipated movies",
+        "Biotoppen": "Box office",
+        "Lista från TMDB": "List from TMDB",
+    ]
+    private static let genres = [
+        "Äventyr": "Adventure",
+        "Animerat": "Animation",
+        "Komedi": "Comedy",
+        "Kriminal": "Crime",
+        "Dokumentär": "Documentary",
+        "Familj": "Family",
+        "Historia": "History",
+        "Skräck": "Horror",
+        "Mysterium": "Mystery",
+        "Romantik": "Romance",
+        "Sci-fi": "Sci-Fi",
+        "Krig": "War",
+        "Biografi": "Biography",
+    ]
+    static func english(_ name: String) -> String {
+        if let new = rows[name] { return new }
+        for (old, new) in [(": filmer", ": movies"), (": serier", ": series")] where name.hasSuffix(old) {
+            let start = String(name.dropLast(old.count))
+            return (genres[start] ?? start) + new
+        }
+        return name
+    }
+}
+
 /// Lists from The Movie Database, with the person's own free key.
 struct TMDB {
     var key: String
     var http = HTTP.live
 
     static let standard = [
-        HomeEntry(name: "Trendar i veckan: serier", origin: .tmdb, path: "trending/tv/week", kind: .series),
-        HomeEntry(name: "Trendar i veckan: filmer", origin: .tmdb, path: "trending/movie/week", kind: .movie),
-        HomeEntry(name: "Populära serier på TMDB", origin: .tmdb, path: "tv/popular", kind: .series),
-        HomeEntry(name: "Populära filmer på TMDB", origin: .tmdb, path: "movie/popular", kind: .movie),
-        HomeEntry(name: "Högst betyg: serier", origin: .tmdb, path: "tv/top_rated", kind: .series),
-        HomeEntry(name: "Högst betyg: filmer", origin: .tmdb, path: "movie/top_rated", kind: .movie),
-        HomeEntry(name: "Serier som sänds nu", origin: .tmdb, path: "tv/on_the_air", kind: .series),
-        HomeEntry(name: "Kommande filmer", origin: .tmdb, path: "movie/upcoming", kind: .movie),
+        HomeEntry(name: "Trending this week: series", origin: .tmdb, path: "trending/tv/week", kind: .series),
+        HomeEntry(name: "Trending this week: movies", origin: .tmdb, path: "trending/movie/week", kind: .movie),
+        HomeEntry(name: "Popular series on TMDB", origin: .tmdb, path: "tv/popular", kind: .series),
+        HomeEntry(name: "Popular movies on TMDB", origin: .tmdb, path: "movie/popular", kind: .movie),
+        HomeEntry(name: "Top rated: series", origin: .tmdb, path: "tv/top_rated", kind: .series),
+        HomeEntry(name: "Top rated: movies", origin: .tmdb, path: "movie/top_rated", kind: .movie),
+        HomeEntry(name: "Series on the air", origin: .tmdb, path: "tv/on_the_air", kind: .series),
+        HomeEntry(name: "Upcoming movies", origin: .tmdb, path: "movie/upcoming", kind: .movie),
     ]
 
     private func get(_ path: String) async throws -> JSON {
@@ -73,8 +138,8 @@ struct TMDB {
         let token = key.count > 60
         let address = "https://api.themoviedb.org/3/" + path + (token ? "" : (path.contains("?") ? "&" : "?") + "api_key=" + HTTP.encode(key))
         let (json, status) = try await http.request("GET", address, headers: token ? ["Authorization": "Bearer " + key] : [:])
-        if status == 401 { throw EngineError("TMDB godkände inte nyckeln") }
-        guard status == 200 else { throw EngineError("TMDB svarade med fel \(status)") }
+        if status == 401 { throw EngineError("TMDB did not accept the key") }
+        guard status == 200 else { throw EngineError("TMDB answered with error \(status)") }
         return json
     }
     func check() async throws { _ = try await get("configuration") }
@@ -91,7 +156,7 @@ struct TMDB {
             for await (i, t) in group { if let t { all.append((i, t)) } }
             return all.sorted { $0.0 < $1.0 }.map(\.1)
         }
-        if found.isEmpty && !items.isEmpty { throw EngineError("TMDB svarade inte på vilka titlarna är") }
+        if found.isEmpty && !items.isEmpty { throw EngineError("TMDB did not say which titles these are") }
         return found
     }
 
@@ -117,7 +182,7 @@ struct TMDB {
     }
 
     func genres(_ kind: Kind) async throws -> [HomeEntry] {
-        try await get("genre/\(TMDB.word(kind))/list?language=sv-SE")["genres"].array.compactMap { g in
+        try await get("genre/\(TMDB.word(kind))/list")["genres"].array.compactMap { g in
             guard let id = g["id"].string, let name = g["name"].string else { return nil }
             return HomeEntry(name: "\(name): \(kind.label.lowercased())", origin: .tmdb, path: "discover/\(TMDB.word(kind))?with_genres=\(id)", kind: kind)
         }
@@ -146,7 +211,7 @@ extension AddonClient {
     func catalogs(_ link: String) async throws -> [HomeEntry] {
         let address = AddonClient.manifest(link)
         let (m, status) = try await http.request("GET", address)
-        guard status == 200, m["name"].string != nil else { throw EngineError("Länken är inget Stremio-tillägg") }
+        guard status == 200, m["name"].string != nil else { throw EngineError("This link is not a Stremio addon") }
         let base = String(address.dropLast("/manifest.json".count))
         return m["catalogs"].array.compactMap { c in
             guard let kind = c["type"].string.flatMap(Kind.init(rawValue:)), let id = c["id"].string, !c["extra"].array.contains(where: { $0["isRequired"].bool }), c["extraRequired"].array.isEmpty else { return nil }

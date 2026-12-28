@@ -51,10 +51,10 @@ export function field(row, format, name) {
   let v = path(row, format[name]);
   for (const op of format[`${name}:ops`] || []) {
     try {
-      if (op.name !== 'regex') throw new Error(`okänd operation ${op.name}`);
+      if (op.name !== 'regex') throw new Error(`unknown operation ${op.name}`);
       const m = String(v).match(jvmRegex(op.params[0]));
       if (m) v = m[1] ?? m[0];
-    } catch (e) { console.warn(`ops för ${name}: ${e.message}`); }
+    } catch (e) { console.warn(`ops for ${name}: ${e.message}`); }
   }
   return v;
 }
@@ -114,7 +114,7 @@ export class ExpressProvider {
     if (this.token && this.token.until > Date.now()) return this.token.value;
     const data = await this.get(this.cfg.base_url + t.query, false);
     const value = path(data, t.token_format?.token ?? 'token');
-    if (!value) throw new Error('källan lämnade ingen token');
+    if (!value) throw new Error('the source gave no token');
     this.token = { value, until: Date.now() + (t.token_validity_time_ms || 600000) };
     return value;
   }
@@ -125,7 +125,7 @@ export class ExpressProvider {
     for (const [a, b] of Object.entries(cfg.title_replacement || {})) title = title.split(a).join(b);
     const vars = variables(q, title);
     const keywords = fill(rule.keywords ?? '{title}', vars, false).trim();
-    if (!keywords) throw new Error(`källan behöver uppgifter som saknas: ${rule.keywords}`);
+    if (!keywords) throw new Error(`the source needs details that are missing: ${rule.keywords}`);
     const token = await this.getToken();
     const url = cfg.base_url + fill(rule.query, { ...this.accountVars(), ...vars, query: keywords, token }, true);
     const html = !!cfg.html_parser;
@@ -135,7 +135,7 @@ export class ExpressProvider {
 
   fromJson(data) {
     const f = this.cfg.json_format;
-    if (!f) throw new Error('paketet saknar json_format');
+    if (!f) throw new Error('the package has no json_format');
     const rows = f.results ? path(data, f.results) : data;
     if (!Array.isArray(rows)) return [];
     return rows.map((row) => {

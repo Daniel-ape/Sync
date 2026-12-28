@@ -101,14 +101,14 @@ final class AppModel: ObservableObject {
                           preferences: restore("preferences" + suffix(p)) ?? Preferences())
         }
         let backup = Backup(people: people, addons: addons, packages: packages.packages.map(\.source).filter { $0.hasPrefix("http") })
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Sync-kopia.json")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Sync-backup.json")
         try JSONEncoder().encode(backup).write(to: file, options: .atomic)
         return file
     }
 
     /// Replaces profiles, lists and history here. Packages are fetched again from their links.
     func restoreBackup(_ data: Data) async throws -> String {
-        guard let backup = try? JSONDecoder().decode(Backup.self, from: data), let first = backup.people.first else { throw EngineError("Filen är ingen säkerhetskopia från Sync") }
+        guard let backup = try? JSONDecoder().decode(Backup.self, from: data), let first = backup.people.first else { throw EngineError("This file is not a Sync backup") }
         for person in backup.people {
             try JSONEncoder().encode(person.library).write(to: libraryFile(person.profile), options: .atomic)
             store(person.preferences, "preferences" + suffix(person.profile))
@@ -125,7 +125,7 @@ final class AppModel: ObservableObject {
                 packages.add(log: "error", "\(link): \(error.localizedDescription)")
             }
         }
-        return "\(backup.people.count) profiler återställda" + (missing > 0 ? ". \(missing) paket gick inte att hämta, se loggen." : ".")
+        return "\(backup.people.count) profiles restored" + (missing > 0 ? ". \(missing) packages could not be downloaded, see the log." : ".")
     }
 
     func clearHistory() {
@@ -210,10 +210,10 @@ final class AppModel: ObservableObject {
             let genre = list == .new ? String(Calendar.current.component(.year, from: Date())) : parts.count > 1 && !parts[1].isEmpty ? parts[1] : nil
             return try await catalog.list(kind, list, genre: genre, skip: have).filter { $0.kind == kind }
         case .trakt:
-            guard let client = try await traktClient() else { throw EngineError("Trakt är inte anslutet") }
+            guard let client = try await traktClient() else { throw EngineError("Trakt is not connected") }
             return try await client.titles(TraktCatalog(path: row.path, name: row.name, kind: row.kind), page: page)
         case .tmdb:
-            guard let client = tmdb else { throw EngineError("TMDB är inte anslutet") }
+            guard let client = tmdb else { throw EngineError("TMDB is not connected") }
             return try await client.titles(row.path, row.kind, page: page)
         case .addon:
             return try await catalog.fetch(row.path + (have > 0 ? "/skip=\(have)" : "") + ".json", row.kind ?? .movie)
@@ -238,14 +238,14 @@ final class AppModel: ObservableObject {
     }
 
     func traktLists() async throws -> [TraktCatalog] {
-        guard let client = try await traktClient() else { throw EngineError("Trakt är inte anslutet") }
+        guard let client = try await traktClient() else { throw EngineError("Trakt is not connected") }
         return try await client.lists()
     }
 
     /// Adds what Trakt knows to the library here. Nothing local is removed.
     func syncTrakt() async throws -> String {
         let owner = profile.id
-        guard let client = try await traktClient() else { throw EngineError("Trakt är inte anslutet") }
+        guard let client = try await traktClient() else { throw EngineError("Trakt is not connected") }
         let seen = try await client.watched()
         guard owner == profile.id else { return "" }
         library.watched.formUnion(seen)
@@ -257,7 +257,7 @@ final class AppModel: ObservableObject {
             added += 1
         }
         saveLibrary()
-        return "\(seen.count) sedda och \(added) nya i listan"
+        return "\(seen.count) watched and \(added) new in your list"
     }
 
     // MARK: Debrid
@@ -282,8 +282,8 @@ final class AppModel: ObservableObject {
 
     func open(_ source: Source, _ target: Target) async throws -> Stream {
         if source.kind == "direct" { return Stream(url: source.url, name: source.name, headers: source.headers) }
-        guard !services.isEmpty else { throw EngineError("Källan behöver en debrid-tjänst. Anslut en under Inställningar.") }
-        var last: Error = EngineError("Källan gick inte att öppna")
+        guard !services.isEmpty else { throw EngineError("This source needs a debrid service. Connect one in Settings.") }
+        var last: Error = EngineError("The source could not be opened")
         for service in order(for: source) {
             guard let client = debrid(service) else { continue }
             do { return try await client.stream(source, target) } catch {

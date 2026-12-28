@@ -18,18 +18,18 @@ const api = {
     let j;
     try { j = JSON.parse(text); } catch {
       if (/providerPackage/.test(text)) return { kind: 'kosmos' };
-      throw new Error('länken leder varken till en vendor-lista eller ett paket');
+      throw new Error('the link leads to neither a vendor list nor a package');
     }
     if (Array.isArray(j.packages)) return { kind: 'vendor', name: j.name || 'Vendor', packages: j.packages.map((p) => ({ manifest: p.manifest, description: p.description || '' })).filter((p) => p.manifest) };
     if (j.url && (j.type === 'kosmos' || j.type === 'express')) return { kind: 'manifest', name: j.name || j.id, id: j.id, version: Number(j.version) || 0, type: j.type, url: j.url, accounts: (j.accounts || []).filter((a) => a.alias && a.auth).map((a) => ({
         alias: a.alias, name: a.branding?.name || a.alias, website: a.branding?.website || '', type: a.auth.type === 'basic' ? 'basic' : 'token',
         allowedDomains: a.auth.allowedDomains || [], inject: { headers: a.auth.inject?.headers || {}, query: a.auth.inject?.query || {} } })) };
     if (Object.values(j).some((v) => v?.base_url)) return { kind: 'express', name: j._manifest?.name };
-    throw new Error('okänt format på filen');
+    throw new Error('unknown file format');
   },
   async load({ type, text, accounts }) {
-    providers = type === 'express' ? loadExpress(JSON.parse(text), accounts) : await withTimeout(loadKosmos(text), LOAD_TIMEOUT, 'Paketet');
-    if (!providers.length) throw new Error('paketet innehåller inga aktiva källor');
+    providers = type === 'express' ? loadExpress(JSON.parse(text), accounts) : await withTimeout(loadKosmos(text), LOAD_TIMEOUT, 'The package');
+    if (!providers.length) throw new Error('the package has no active sources');
     return { providers: providers.map((p) => p.name), needsAppToken: type === 'kosmos' && /jwtToken/.test(text) };
   },
   /** `part` gets each report the moment it is ready. The answer holds them all. */

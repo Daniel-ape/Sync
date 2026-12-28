@@ -88,7 +88,7 @@ struct RootView: View {
 enum Page: String, CaseIterable, Identifiable {
     case home, watching, explore, list, cloud, settings
     var id: String { rawValue }
-    var name: String { ["home": "Hem", "watching": "Tittar på", "explore": "Utforska", "list": "Min lista", "cloud": "Moln", "settings": "Inställningar"][rawValue]! }
+    var name: String { ["home": "Home", "watching": "Watching", "explore": "Explore", "list": "My list", "cloud": "Cloud", "settings": "Settings"][rawValue]! }
     /// Outlined normally, filled for the page you are on. The magnifying glass has no filled version.
     var icon: String { ["home": "house", "watching": "play.tv", "explore": "magnifyingglass", "list": "bookmark", "cloud": "cloud", "settings": "gearshape"][rawValue]! }
     var chosenIcon: String { self == .explore ? icon : icon + ".fill" }
@@ -159,7 +159,7 @@ private struct Dock: View {
     var body: some View {
         HStack(spacing: 4) {
             Button(action: switchProfile) { ProfileMark(profile: app.profile, size: 30).clipShape(Circle()).frame(width: 46, height: 44) }
-                .buttonStyle(.plain).accessibilityLabel("Byt profil, \(app.profile.name)")
+                .buttonStyle(.plain).accessibilityLabel("Switch profile, \(app.profile.name)")
             ForEach(Page.allCases) { p in
                 Button { withAnimation(.easeOut(duration: 0.25)) { tab = p } } label: {
                     Image(systemName: tab == p ? p.chosenIcon : p.icon).font(.system(size: 17, weight: tab == p ? .bold : .semibold))
@@ -190,8 +190,8 @@ struct WatchingView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    PageTitle(name: "Tittar på")
-                    if items.isEmpty { Message(icon: "play", heading: "Inget påbörjat än", text: "Det du börjar titta på hamnar här, med hur långt du kommit.").padding(.top, 100) }
+                    PageTitle(name: "Watching")
+                    if items.isEmpty { Message(icon: "play", heading: "Nothing started yet", text: "What you start watching shows up here, with how far you got.").padding(.top, 100) }
                     ForEach(Kind.allCases.reversed()) { kind in
                         let some = items.filter { $0.target.title.kind == kind }
                         if !some.isEmpty {
@@ -199,7 +199,7 @@ struct WatchingView: View {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: ContinueCard.size(width == .regular).width), spacing: 16)], alignment: .leading, spacing: 20) {
                                 ForEach(some) { item in
                                     Button { resume = item.target } label: { ContinueCard(item: item) }.buttonStyle(.plain)
-                                        .contextMenu { Button("Ta bort härifrån", role: .destructive) { app.removeFromContinue(item) } }
+                                        .contextMenu { Button("Remove from here", role: .destructive) { app.removeFromContinue(item) } }
                                 }
                             }
                         }
@@ -230,7 +230,7 @@ private struct DemoView: View {
         case "explore": ExploreView()
         case "profiles": ProfileScreen {}
         case "cloud": CloudView().overlay(alignment: .top) { Dock(tab: .constant(.cloud)) {} }
-        case "toplist": NavigationStack { ShelfView(shelf: .catalog("Populära serier med bäst betyg", .series, .rated)) }
+        case "toplist": NavigationStack { ShelfView(shelf: .catalog("Top rated popular series", .series, .rated)) }
         case "settings": SettingsView()
         case "packages": NavigationStack { PackagesView() }
         default: HomeView(openSettings: {})

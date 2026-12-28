@@ -9,14 +9,14 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                PageTitle(name: "Inställningar").listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                PageTitle(name: "Settings").listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                 Section {
                     Button(action: switchProfile) {
                         HStack(spacing: 14) {
                             ProfileMark(profile: app.profile, size: 58)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(app.profile.name).font(.title3.weight(.bold)).foregroundStyle(Theme.paper)
-                                Text("Byt eller ändra profil").font(.subheadline).foregroundStyle(Theme.dim)
+                                Text("Switch or edit profile").font(.subheadline).foregroundStyle(Theme.dim)
                             }
                             Spacer()
                             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.dim)
@@ -25,39 +25,39 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                Section("Källor") {
-                    go("Paket", "shippingbox.fill", count(store.packages.filter(\.enabled).count), on: store.packages.contains { $0.enabled }) { PackagesView() }
-                    go("Stremio-tillägg", "puzzlepiece.fill", count(app.addons.filter(\.enabled).count), on: app.addons.contains { $0.enabled }) { AddonsView() }
-                    go("Filter och sortering", "line.3.horizontal.decrease", app.preferences.maxHeight == 2160 ? "Upp till 4K" : "Upp till \(app.preferences.maxHeight)p") { SourceSettings() }
+                Section("Sources") {
+                    go("Packages", "shippingbox.fill", count(store.packages.filter(\.enabled).count), on: store.packages.contains { $0.enabled }) { PackagesView() }
+                    go("Addons", "puzzlepiece.fill", count(app.addons.filter(\.enabled).count), on: app.addons.contains { $0.enabled }) { AddonsView() }
+                    go("Filters and sorting", "line.3.horizontal.decrease", app.preferences.maxHeight == 2160 ? "Up to 4K" : "Up to \(app.preferences.maxHeight)p") { SourceSettings() }
                 }
-                Section("Molntjänster") {
+                Section("Cloud services") {
                     // The connected ones first.
                     ForEach(Service.allCases.filter(app.services.contains) + Service.allCases.filter { !app.services.contains($0) }) { s in
                         go(s.name, "bolt.fill", state(app.services.contains(s)), on: app.services.contains(s)) { ServiceView(service: s) }
                     }
                 }
-                Section("Konton") {
-                    go("Trakt", "arrow.triangle.2.circlepath", app.trakt?.isConnected == true ? app.trakt?.user ?? "Ansluten" : state(false), on: app.trakt?.isConnected == true) { TraktView() }
+                Section("Accounts") {
+                    go("Trakt", "arrow.triangle.2.circlepath", app.trakt?.isConnected == true ? app.trakt?.user ?? "Connected" : state(false), on: app.trakt?.isConnected == true) { TraktView() }
                     go("TMDB", "film.stack.fill", state(app.hasTMDB), on: app.hasTMDB) { TMDBRows() }
                 }
-                Section("Titta") {
-                    go("Uppspelning", "play.fill", app.preferences.autoPlay ? "Startar direkt" : "Visar källor") { PlaybackSettings() }
-                    go("Undertexter och ljud", "captions.bubble.fill", app.preferences.autoSubtitles ? Language.all.first { $0.0 == app.preferences.subtitleLanguage }?.1 ?? "" : "Av") { SubtitleSettings() }
+                Section("Watching") {
+                    go("Playback", "play.fill", app.preferences.autoPlay ? "Starts right away" : "Shows sources") { PlaybackSettings() }
+                    go("Subtitles and audio", "captions.bubble.fill", app.preferences.autoSubtitles ? Language.all.first { $0.0 == app.preferences.subtitleLanguage }?.1 ?? "" : "Off") { SubtitleSettings() }
                 }
-                Section("Utseende") {
-                    go("Rader på Hem", "square.stack.fill", "\(app.preferences.home.count) rader") { HomeEditor() }
-                    go("Skärm och affischer", "paintbrush.fill", ["portrait": "Låst stående", "landscape": "Låst liggande"][app.preferences.rotation] ?? "Följer enheten") { LookSettings() }
+                Section("Appearance") {
+                    go("Home rows", "square.stack.fill", "\(app.preferences.home.count) rows") { HomeEditor() }
+                    go("Screen and posters", "paintbrush.fill", ["portrait": "Locked portrait", "landscape": "Locked landscape"][app.preferences.rotation] ?? "Follows device") { LookSettings() }
                 }
-                Section("Appen") {
-                    go("Lagring och historik", "internaldrive.fill") { StorageSettings() }
-                    go("Säkerhetskopia", "externaldrive.fill") { BackupView() }
-                    go("Logg", "text.alignleft") { LogView() }
+                Section("App") {
+                    go("Storage and history", "internaldrive.fill") { StorageSettings() }
+                    go("Backup", "externaldrive.fill") { BackupView() }
+                    go("Log", "text.alignleft") { LogView() }
                 }
                 Section {
                     VStack(spacing: 12) {
                         SyncLogo(height: 34)
                         Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")").font(.footnote.monospacedDigit()).foregroundStyle(Theme.dim)
-                        Text("Sync innehåller inga filmer eller serier. Du väljer själv källor och ansvarar för att de är lagliga. Titlar kommer från Cinemeta, och från Trakt och TMDB om du ansluter dem. Sync använder TMDB:s API men är varken godkänt eller certifierat av TMDB. Undertexter kommer från OpenSubtitles.")
+                        Text("Sync contains no movies or series. You choose your own sources and are responsible for them being legal. Titles come from Cinemeta, and from Trakt and TMDB if you connect them. This product uses the TMDB API but is not endorsed or certified by TMDB. Subtitles come from OpenSubtitles.")
                             .font(.caption).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -72,8 +72,8 @@ struct SettingsView: View {
         }
     }
 
-    private func count(_ n: Int) -> String { n == 0 ? "Inga än" : "\(n) på" }
-    private func state(_ on: Bool) -> String { on ? "Ansluten" : "Inte ansluten" }
+    private func count(_ n: Int) -> String { n == 0 ? "None yet" : "\(n) on" }
+    private func state(_ on: Bool) -> String { on ? "Connected" : "Not connected" }
 
     /// A line with an icon tile: red when it is in use, grey when nothing is connected.
     private func go<D: View>(_ name: String, _ icon: String, _ value: String = "", on: Bool = true, @ViewBuilder _ page: @escaping () -> D) -> some View {
@@ -103,18 +103,18 @@ private struct PlaybackSettings: View {
     var body: some View {
         Form {
             Section {
-                Picker("När du trycker Spela", selection: $app.preferences.autoPlay) { Text("Visa källor").tag(false); Text("Starta bästa källan").tag(true) }
-                Toggle("Fortsätt där du slutade", isOn: $app.preferences.resume)
-                Toggle("Spela nästa avsnitt automatiskt", isOn: $app.preferences.autoNext)
-                Toggle("Leta källor i förväg", isOn: $app.preferences.prefetch)
-            } footer: { Text("Leta i förväg betyder att sökningen börjar när du öppnar en film eller serie, innan du trycker Spela.") }
+                Picker("When you tap Play", selection: $app.preferences.autoPlay) { Text("Show sources").tag(false); Text("Start best source").tag(true) }
+                Toggle("Resume where you left off", isOn: $app.preferences.resume)
+                Toggle("Play next episode automatically", isOn: $app.preferences.autoNext)
+                Toggle("Look for sources in advance", isOn: $app.preferences.prefetch)
+            } footer: { Text("Looking in advance means the search starts when you open a movie or series, before you tap Play.") }
             Section {
-                Picker("Hoppa framåt och bakåt", selection: $app.preferences.skip) { ForEach([10, 15, 30, 60], id: \.self) { Text("\($0) sekunder").tag($0) } }
-                Picker("Hastighet", selection: $app.preferences.speed) { ForEach(PlaybackSpeed.all, id: \.self) { Text(PlaybackSpeed.label($0)).tag($0) } }
-                Picker("Spelare", selection: $app.preferences.externalPlayer) { Text("Inbyggd").tag("none"); ForEach(ExternalPlayer.allCases) { Text($0.name).tag($0.rawValue) } }
-            } footer: { Text("Externa spelare måste vara installerade. Då sparas inte var du slutade.") }
+                Picker("Skip forward and back", selection: $app.preferences.skip) { ForEach([10, 15, 30, 60], id: \.self) { Text("\($0) seconds").tag($0) } }
+                Picker("Speed", selection: $app.preferences.speed) { ForEach(PlaybackSpeed.all, id: \.self) { Text(PlaybackSpeed.label($0)).tag($0) } }
+                Picker("Player", selection: $app.preferences.externalPlayer) { Text("Built-in").tag("none"); ForEach(ExternalPlayer.allCases) { Text($0.name).tag($0.rawValue) } }
+            } footer: { Text("External players must be installed. Your position is not saved when you use one.") }
         }
-        .navigationTitle("Uppspelning")
+        .navigationTitle("Playback")
     }
 }
 
@@ -122,22 +122,22 @@ private struct SourceSettings: View {
     @EnvironmentObject private var app: AppModel
     var body: some View {
         Form {
-            Section("Sortering") {
-                Picker("Visa först", selection: $app.preferences.sortBy) { Text("Bäst kvalitet").tag("best"); Text("Störst fil").tag("large"); Text("Minst fil").tag("small"); Text("Flest seeders").tag("seeders") }
+            Section("Sorting") {
+                Picker("Show first", selection: $app.preferences.sortBy) { Text("Best quality").tag("best"); Text("Largest file").tag("large"); Text("Smallest file").tag("small"); Text("Most seeders").tag("seeders") }
             }
-            Section("Kvalitet") {
-                Picker("Högsta", selection: $app.preferences.maxHeight) { Text("4K").tag(2160); Text("1080p").tag(1080); Text("720p").tag(720) }
-                Picker("Lägsta", selection: $app.preferences.minHeight) { Text("Alla").tag(0); Text("720p").tag(720); Text("1080p").tag(1080) }
-                Picker("Största fil", selection: $app.preferences.maxGB) { Text("Ingen gräns").tag(0); ForEach([2, 5, 10, 20, 40, 80], id: \.self) { Text("\($0) GB").tag($0) } }
+            Section("Quality") {
+                Picker("Highest", selection: $app.preferences.maxHeight) { Text("4K").tag(2160); Text("1080p").tag(1080); Text("720p").tag(720) }
+                Picker("Lowest", selection: $app.preferences.minHeight) { Text("All").tag(0); Text("720p").tag(720); Text("1080p").tag(1080) }
+                Picker("Largest file", selection: $app.preferences.maxGB) { Text("No limit").tag(0); ForEach([2, 5, 10, 20, 40, 80], id: \.self) { Text("\($0) GB").tag($0) } }
             }
-            Section("Dölj") {
-                Toggle("Biokopior", isOn: $app.preferences.hideCam)
-                Toggle("HDR och Dolby Vision", isOn: $app.preferences.hideHDR)
+            Section("Hide") {
+                Toggle("Cinema copies", isOn: $app.preferences.hideCam)
+                Toggle("HDR and Dolby Vision", isOn: $app.preferences.hideHDR)
                 Toggle("HEVC (x265)", isOn: $app.preferences.hideHEVC)
-                Toggle("Källor som inte är klara", isOn: $app.preferences.onlyCached)
+                Toggle("Sources that aren't ready", isOn: $app.preferences.onlyCached)
             }
         }
-        .navigationTitle("Filter och sortering")
+        .navigationTitle("Filters and sorting")
     }
 }
 
@@ -145,16 +145,16 @@ private struct SubtitleSettings: View {
     @EnvironmentObject private var app: AppModel
     var body: some View {
         Form {
-            Section("Undertexter") {
-                Toggle("Slå på automatiskt", isOn: $app.preferences.autoSubtitles)
-                Picker("Språk", selection: $app.preferences.subtitleLanguage) { ForEach(Language.all, id: \.0) { Text($0.1).tag($0.0) } }
-                Picker("Storlek", selection: $app.preferences.subtitleSize) { Text("Liten").tag(20); Text("Normal").tag(16); Text("Stor").tag(12); Text("Mycket stor").tag(9) }
+            Section("Subtitles") {
+                Toggle("Turn on automatically", isOn: $app.preferences.autoSubtitles)
+                Picker("Language", selection: $app.preferences.subtitleLanguage) { ForEach(Language.all, id: \.0) { Text($0.1).tag($0.0) } }
+                Picker("Size", selection: $app.preferences.subtitleSize) { Text("Small").tag(20); Text("Normal").tag(16); Text("Large").tag(12); Text("Extra large").tag(9) }
             }
-            Section("Ljud") {
-                Picker("Språk", selection: $app.preferences.audioLanguage) { Text("Filens eget val").tag(""); ForEach(Language.all, id: \.0) { Text($0.1).tag($0.0) } }
+            Section("Audio") {
+                Picker("Language", selection: $app.preferences.audioLanguage) { Text("File default").tag(""); ForEach(Language.all, id: \.0) { Text($0.1).tag($0.0) } }
             }
         }
-        .navigationTitle("Undertexter och ljud")
+        .navigationTitle("Subtitles and audio")
     }
 }
 
@@ -163,12 +163,12 @@ private struct LookSettings: View {
     var body: some View {
         Form {
             Section {
-                Picker("Affischer", selection: $app.preferences.posterSize) { Text("Små").tag("small"); Text("Mellan").tag("medium"); Text("Stora").tag("large") }
-                Picker("Skärmen", selection: $app.preferences.rotation) { Text("Låst stående").tag("portrait"); Text("Låst liggande").tag("landscape"); Text("Följer enheten").tag("free") }
-                Picker("Öppna appen på", selection: $app.preferences.startPage) { ForEach(Page.allCases) { Text($0.name).tag($0.rawValue) } }
-            } footer: { Text("Filmer spelas alltid liggande. På vissa iPad-versioner kan systemet vrida appen ändå.") }
+                Picker("Posters", selection: $app.preferences.posterSize) { Text("Small").tag("small"); Text("Medium").tag("medium"); Text("Large").tag("large") }
+                Picker("Screen rotation", selection: $app.preferences.rotation) { Text("Locked portrait").tag("portrait"); Text("Locked landscape").tag("landscape"); Text("Follows device").tag("free") }
+                Picker("Open app on", selection: $app.preferences.startPage) { ForEach(Page.allCases) { Text($0.name).tag($0.rawValue) } }
+            } footer: { Text("Movies always play in landscape. On some iPad versions the system may still rotate the app.") }
         }
-        .navigationTitle("Skärm och affischer")
+        .navigationTitle("Screen and posters")
     }
 }
 
@@ -179,17 +179,17 @@ private struct StorageSettings: View {
     var body: some View {
         Form {
             Section {
-                HStack { Text("Sparade bilder"); Spacer(); Text(ByteCountFormatter.string(fromByteCount: Int64(used), countStyle: .file)).foregroundStyle(Theme.dim) }
-                Button("Rensa bilder") { URLCache.shared.removeAllCachedResponses(); used = 0 }
+                HStack { Text("Saved images"); Spacer(); Text(ByteCountFormatter.string(fromByteCount: Int64(used), countStyle: .file)).foregroundStyle(Theme.dim) }
+                Button("Clear images") { URLCache.shared.removeAllCachedResponses(); used = 0 }
             }
             Section {
-                Button("Rensa historiken för \(app.profile.name)", role: .destructive) { asking = true }
-            } footer: { Text("Min lista behålls. Trakt ändras inte.") }
+                Button("Clear history for \(app.profile.name)", role: .destructive) { asking = true }
+            } footer: { Text("My list is kept. Trakt is not changed.") }
         }
-        .navigationTitle("Lagring och historik")
-        .confirmationDialog("Rensa allt du sett och påbörjat?", isPresented: $asking, titleVisibility: .visible) {
-            Button("Rensa", role: .destructive) { app.clearHistory() }
-        } message: { Text("Det går inte att ångra.") }
+        .navigationTitle("Storage and history")
+        .confirmationDialog("Clear everything you've watched and started?", isPresented: $asking, titleVisibility: .visible) {
+            Button("Clear", role: .destructive) { app.clearHistory() }
+        } message: { Text("This can't be undone.") }
     }
 }
 
@@ -203,26 +203,26 @@ private struct BackupView: View {
     var body: some View {
         Form {
             Section {
-                if let file { ShareLink("Spara kopian", item: file) }
-                Button(file == nil ? "Skapa kopia" : "Skapa en ny kopia") {
+                if let file { ShareLink("Save backup", item: file) }
+                Button(file == nil ? "Create backup" : "Create a new backup") {
                     do { file = try app.makeBackup(); message = "" } catch { message = error.localizedDescription }
                 }
-            } footer: { Text("Profiler, listor, historik, inställningar, tillägg och paketlänkar. Nycklar och inloggningar följer inte med. Länkar till tillägg och paket kan innehålla egna nycklar, så dela inte filen.") }
+            } footer: { Text("Profiles, lists, history, settings, addons and package links. Keys and sign-ins are not included. Links to addons and packages may contain your own keys, so don't share the file.") }
             Section {
-                Button(busy ? "Återställer…" : "Återställ från fil") { choosing = true }.disabled(busy)
+                Button(busy ? "Restoring…" : "Restore from file") { choosing = true }.disabled(busy)
             } footer: { Text(message) }
         }
-        .navigationTitle("Säkerhetskopia")
+        .navigationTitle("Backup")
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.json]) { result in
             guard case .success(let url) = result else { return }
             let allowed = url.startAccessingSecurityScopedResource()
             defer { if allowed { url.stopAccessingSecurityScopedResource() } }
             picked = try? Data(contentsOf: url)
-            if picked == nil { message = "Filen gick inte att läsa." }
+            if picked == nil { message = "The file could not be read." }
         }
-        .confirmationDialog("Ersätta allt som finns i appen nu?", isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } }), titleVisibility: .visible) {
-            Button("Ersätt", role: .destructive) { if let picked { restore(picked) } }
-        } message: { Text("Profiler, listor och historik byts ut mot dem i filen.") }
+        .confirmationDialog("Replace everything in the app now?", isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } }), titleVisibility: .visible) {
+            Button("Replace", role: .destructive) { if let picked { restore(picked) } }
+        } message: { Text("Profiles, lists and history are replaced with those in the file.") }
     }
 
     private func restore(_ data: Data) {
@@ -244,15 +244,15 @@ private struct ServiceView: View {
     var body: some View {
         Form {
             if app.services.contains(service) {
-                Section { Text(message.isEmpty ? "Ansluten" : message); Button("Koppla från", role: .destructive) { app.disconnect(service); message = "" } }
+                Section { Text(message.isEmpty ? "Connected" : message); Button("Disconnect", role: .destructive) { app.disconnect(service); message = "" } }
             } else {
                 Section {
-                    SecureField("API-nyckel", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button(busy ? "Kontrollerar…" : "Anslut") { connect() }.disabled(busy || key.isEmpty)
-                } footer: { Text(message.isEmpty ? "Nyckeln sparas i telefonens nyckelring och skickas bara till \(service.name)." : message) }
-                if let url = URL(string: service.keyPage) { Section { Link("Hämta nyckeln hos \(service.name)", destination: url) } }
+                    SecureField("API key", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button(busy ? "Checking…" : "Connect") { connect() }.disabled(busy || key.isEmpty)
+                } footer: { Text(message.isEmpty ? "The key is stored in the device's keychain and is only sent to \(service.name)." : message) }
+                if let url = URL(string: service.keyPage) { Section { Link("Get your key from \(service.name)", destination: url) } }
             }
-            if !service.canCheckCache { Section { Text("\(service.name) kan inte säga i förväg vilka källor som är klara. Appen provar dem i tur och ordning.").font(.footnote).foregroundStyle(Theme.dim) } }
+            if !service.canCheckCache { Section { Text("\(service.name) can't say in advance which sources are ready. The app tries them one by one.").font(.footnote).foregroundStyle(Theme.dim) } }
         }
         .navigationTitle(service.name)
         .task { if let c = app.debrid(service) { do { message = try await c.account() } catch { message = error.localizedDescription } } }
@@ -280,23 +280,23 @@ struct TraktView: View {
         Form {
             if app.trakt?.isConnected == true {
                 Section {
-                    Button(busy ? "Synkar…" : "Synka nu") { run { message = try await app.syncTrakt() } }.disabled(busy)
-                    Button("Koppla från", role: .destructive) { app.setTrakt(nil); message = "" }
-                } footer: { Text(message.isEmpty ? "Det du ser och lägger i listan skickas till Trakt automatiskt." : message) }
-                Section { NavigationLink { TraktRows() } label: { Text("Lägg till Trakt-rader på Hem") } }
+                    Button(busy ? "Syncing…" : "Sync now") { run { message = try await app.syncTrakt() } }.disabled(busy)
+                    Button("Disconnect", role: .destructive) { app.setTrakt(nil); message = "" }
+                } footer: { Text(message.isEmpty ? "What you watch and add to your list is sent to Trakt automatically." : message) }
+                Section { NavigationLink { TraktRows() } label: { Text("Add Trakt rows to Home") } }
             } else if let code {
-                Section("Skriv koden på Trakt") {
+                Section("Enter the code on Trakt") {
                     Text(code.userCode).font(.system(.largeTitle, design: .monospaced).bold()).frame(maxWidth: .infinity).textSelection(.enabled)
-                    Button("Kopiera koden och öppna Trakt") { UIPasteboard.general.string = code.userCode; if let url = URL(string: code.page) { openURL(url) } }
+                    Button("Copy the code and open Trakt") { UIPasteboard.general.string = code.userCode; if let url = URL(string: code.page) { openURL(url) } }
                 }
-                Section { HStack { ProgressView(); Text(message.isEmpty ? "Väntar på att du godkänner" : message) } }
+                Section { HStack { ProgressView(); Text(message.isEmpty ? "Waiting for your approval" : message) } }
             } else {
                 Section {
                     TextField("Client ID", text: $id).textInputAutocapitalization(.never).autocorrectionDisabled()
                     SecureField("Client Secret", text: $secret)
-                    Button("Anslut") { connect() }.disabled(busy || id.isEmpty || secret.isEmpty)
-                } footer: { Text(message.isEmpty ? "Skapa en egen app på Trakt, det tar en minut. Skriv urn:ietf:wg:oauth:2.0:oob som Redirect URI. Kopiera sedan Client ID och Client Secret hit." : message) }
-                Section { Link("Skapa app på Trakt", destination: URL(string: "https://trakt.tv/oauth/applications/new")!) }
+                    Button("Connect") { connect() }.disabled(busy || id.isEmpty || secret.isEmpty)
+                } footer: { Text(message.isEmpty ? "Create your own app on Trakt, it takes a minute. Enter urn:ietf:wg:oauth:2.0:oob as the Redirect URI. Then copy the Client ID and Client Secret here." : message) }
+                Section { Link("Create an app on Trakt", destination: URL(string: "https://trakt.tv/oauth/applications/new")!) }
             }
         }
         .navigationTitle("Trakt")
@@ -324,18 +324,18 @@ struct TraktView: View {
             if Task.isCancelled { return }
             do {
                 guard var login = try await client.poll(code) else { continue }
-                login.user = (try? await Trakt(login: login).user()) ?? "Ansluten"
+                login.user = (try? await Trakt(login: login).user()) ?? "Connected"
                 app.setTrakt(login)
                 self.code = nil
                 run { message = try await app.syncTrakt() }
                 return
-            } catch let e as EngineError where !e.message.contains("internet") && !e.message.contains("svarar inte") {
+            } catch let e as EngineError where !e.message.contains("internet") && !e.message.contains("not responding") {
                 message = e.message
                 self.code = nil
                 return
             } catch { continue }
         }
-        message = "Koden har gått ut. Börja om."
+        message = "The code has expired. Start again."
         self.code = nil
     }
 }
@@ -349,31 +349,31 @@ struct PackagesView: View {
     var body: some View {
         List {
             Section {
-                TextField("Länk till vendor eller paket", text: $link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button(busy ? "Hämtar…" : "Lägg till") { add(link) }.disabled(busy || link.isEmpty)
-            } footer: { Text(message.isEmpty ? "Samma länkar som i Syncler. Lägg bara till paket från någon du litar på, de kör kod i appen." : message) }
-            Section("Installerade") {
+                TextField("Link to a vendor or package", text: $link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button(busy ? "Loading…" : "Add") { add(link) }.disabled(busy || link.isEmpty)
+            } footer: { Text(message.isEmpty ? "The same links as in Syncler. Only add packages from someone you trust, they run code in the app." : message) }
+            Section("Installed") {
                 ForEach(store.packages) { package in
                     VStack(alignment: .leading, spacing: 8) {
                         Toggle(isOn: Binding(get: { package.enabled }, set: { store.setEnabled(package, $0) })) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(package.name)
-                                Text(package.type.capitalized + (package.providers.isEmpty ? "" : " · \(package.providers.count) källor") + (package.needsAppToken == true ? " · kan kräva Synclers nyckel" : "")).font(.caption).foregroundStyle(Theme.dim)
+                                Text(package.type.capitalized + (package.providers.isEmpty ? "" : " · \(package.providers.count) sources") + (package.needsAppToken == true ? " · may need Syncler's key" : "")).font(.caption).foregroundStyle(Theme.dim)
                             }
                         }
                         ForEach(package.accounts) { account in
                             NavigationLink { PackageAccountView(package: package, account: account) } label: {
-                                Label(account.name + (store.secret(package, account) == nil ? " · logga in" : " · inloggad"), systemImage: "key.fill").font(.footnote)
+                                Label(account.name + (store.secret(package, account) == nil ? " · sign in" : " · signed in"), systemImage: "key.fill").font(.footnote)
                             }
                         }
                     }
-                    .swipeActions { Button("Ta bort", role: .destructive) { store.remove(package) } }
+                    .swipeActions { Button("Remove", role: .destructive) { store.remove(package) } }
                 }
-                Button("Sök efter uppdateringar") {
+                Button("Check for updates") {
                     busy = true
                     Task {
                         let n = await store.updateAll()
-                        message = n == 0 ? "Inga nyare versioner." : "\(n) paket uppdaterades."
+                        message = n == 0 ? "No newer versions." : "\(n) packages updated."
                         busy = false
                     }
                 }
@@ -382,7 +382,7 @@ struct PackagesView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.ink)
-        .navigationTitle("Paket")
+        .navigationTitle("Packages")
     }
 
     private func add(_ address: String) {
@@ -391,15 +391,15 @@ struct PackagesView: View {
         Task {
             do {
                 switch try await store.add(link: address) {
-                case .installed(let name): message = "\(name) är installerat."
+                case .installed(let name): message = "\(name) is installed."
                 case .vendor(let name, let entries):
-                    guard !entries.isEmpty else { throw EngineError("\(name) innehåller inga paket") }
-                    message = "Installerar \(entries.count) paket från \(name)…"
+                    guard !entries.isEmpty else { throw EngineError("\(name) contains no packages") }
+                    message = "Installing \(entries.count) packages from \(name)…"
                     let result = await store.addAll(entries)
-                    message = "\(result.done.count) av \(entries.count) paket från \(name) installerades." + (result.failed.isEmpty ? "" : "\n\nDe här gick inte:\n" + result.failed.joined(separator: "\n"))
+                    message = "\(result.done.count) of \(entries.count) packages from \(name) installed." + (result.failed.isEmpty ? "" : "\n\nThese failed:\n" + result.failed.joined(separator: "\n"))
                 }
             } catch {
-                message = "Det gick inte: \(error.localizedDescription)"
+                message = "Failed: \(error.localizedDescription)"
                 store.add(log: "error", "\(address): \(error.localizedDescription)")
             }
             busy = false
@@ -419,17 +419,17 @@ private struct PackageAccountView: View {
         Form {
             Section {
                 if account.type == "basic" {
-                    TextField("Användarnamn", text: $user).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    SecureField("Lösenord", text: $password)
-                } else { SecureField("Nyckel", text: $token) }
-                Button("Spara") {
+                    TextField("Username", text: $user).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    SecureField("Password", text: $password)
+                } else { SecureField("Key", text: $token) }
+                Button("Save") {
                     store.setSecret(package, account, account.type == "basic" ? AccountSecret(username: user, password: password) : AccountSecret(token: token))
                     dismiss()
                 }
                 .disabled(account.type == "basic" ? user.isEmpty : token.isEmpty)
-                if store.secret(package, account) != nil { Button("Logga ut", role: .destructive) { store.setSecret(package, account, nil); dismiss() } }
+                if store.secret(package, account) != nil { Button("Sign out", role: .destructive) { store.setSecret(package, account, nil); dismiss() } }
             } footer: {
-                Text(account.allowedDomains.isEmpty ? "Uppgifterna lämnas till paketet \(package.name), som själv väljer vart de skickas. Fortsätt bara om du litar på det." : "Skickas till \(account.allowedDomains.joined(separator: ", ")) av paketet \(package.name).")
+                Text(account.allowedDomains.isEmpty ? "Your details are given to the package \(package.name), which decides where they are sent. Only continue if you trust it." : "Sent to \(account.allowedDomains.joined(separator: ", ")) by the package \(package.name).")
             }
         }
         .navigationTitle(account.name)
@@ -444,31 +444,31 @@ private struct AddonsView: View {
     var body: some View {
         List {
             Section {
-                TextField("Länk till manifest.json", text: $link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button(busy ? "Hämtar…" : "Lägg till") {
+                TextField("Link to manifest.json", text: $link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button(busy ? "Loading…" : "Add") {
                     busy = true
                     Task {
-                        do { message = "\(try await app.addAddon(link)) är tillagt."; link = "" } catch { message = error.localizedDescription }
+                        do { message = "\(try await app.addAddon(link)) was added."; link = "" } catch { message = error.localizedDescription }
                         busy = false
                     }
                 }
                 .disabled(busy || link.isEmpty)
-            } footer: { Text(message.isEmpty ? "Tillägg som ger källor eller undertexter." : message) }
+            } footer: { Text(message.isEmpty ? "Stremio addons that provide sources or subtitles." : message) }
             Section {
                 ForEach(app.addons) { addon in
                     Toggle(isOn: Binding(get: { addon.enabled }, set: { app.setAddon(addon, enabled: $0) })) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(addon.name)
-                            Text([addon.streams ? "Källor" : nil, addon.subtitles ? "Undertexter" : nil].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(Theme.dim)
+                            Text([addon.streams ? "Sources" : nil, addon.subtitles ? "Subtitles" : nil].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(Theme.dim)
                         }
                     }
-                    .swipeActions { Button("Ta bort", role: .destructive) { app.removeAddon(addon) } }
+                    .swipeActions { Button("Remove", role: .destructive) { app.removeAddon(addon) } }
                 }
             }
         }
         .scrollContentBackground(.hidden)
         .background(Theme.ink)
-        .navigationTitle("Stremio-tillägg")
+        .navigationTitle("Addons")
     }
 }
 
@@ -481,11 +481,11 @@ private struct LogView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.ink)
-        .overlay { if store.log.isEmpty { Text("Loggen är tom").foregroundStyle(Theme.dim) } }
-        .navigationTitle("Logg")
+        .overlay { if store.log.isEmpty { Text("The log is empty").foregroundStyle(Theme.dim) } }
+        .navigationTitle("Log")
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Button("Töm") { store.clearLog() }
+                Button("Clear") { store.clearLog() }
                 ShareLink(item: store.logText)
             }
         }

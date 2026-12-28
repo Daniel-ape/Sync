@@ -28,12 +28,12 @@ struct CloudView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     header
                     if app.services.isEmpty {
-                        Message(icon: "cloud", heading: "Inget moln anslutet", text: "Anslut Real-Debrid, Premiumize, AllDebrid eller TorBox under Inställningar.").padding(.top, 60)
+                        Message(icon: "cloud", heading: "No cloud connected", text: "Connect Real-Debrid, Premiumize, AllDebrid or TorBox in Settings.").padding(.top, 60)
                     } else {
-                        SearchBox(text: $filter, prompt: "Sök i molnet")
+                        SearchBox(text: $filter, prompt: "Search your cloud")
                         ForEach(problems, id: \.self) { Text($0).font(.footnote).foregroundStyle(Theme.accent) }
                         if loading && all.isEmpty { ProgressView().frame(maxWidth: .infinity).padding(.top, 60) }
-                        else if shown.isEmpty { Text(all.isEmpty ? "Molnet är tomt." : "Inga träffar.").foregroundStyle(Theme.dim) }
+                        else if shown.isEmpty { Text(all.isEmpty ? "Your cloud is empty." : "No results.").foregroundStyle(Theme.dim) }
                         LazyVStack(spacing: 10) {
                             ForEach(shown) { entry in
                                 NavigationLink { CloudFilesView(service: entry.service, item: entry.item) } label: { CloudRow(entry: entry, wide: width == .regular) }
@@ -55,15 +55,15 @@ struct CloudView: View {
     private var header: some View {
         HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Moln").font(Theme.display(width == .regular ? 52 : 40)).foregroundStyle(Theme.paper)
-                if !all.isEmpty { Text("\(all.count) mappar och filer · \(cloudSize(all.compactMap(\.item.size).reduce(0, +)))").font(.subheadline).foregroundStyle(Theme.dim) }
+                Text("Cloud").font(Theme.display(width == .regular ? 52 : 40)).foregroundStyle(Theme.paper)
+                if !all.isEmpty { Text("\(all.count) folders and files · \(cloudSize(all.compactMap(\.item.size).reduce(0, +)))").font(.subheadline).foregroundStyle(Theme.dim) }
             }
             Spacer()
             if !all.isEmpty {
                 Menu {
-                    Picker("Sortera", selection: $order) { Text("Senaste först").tag("date"); Text("Namn").tag("name"); Text("Störst först").tag("size") }
+                    Picker("Sort", selection: $order) { Text("Newest first").tag("date"); Text("Name").tag("name"); Text("Largest first").tag("size") }
                 } label: { Image(systemName: "arrow.up.arrow.down").font(.headline).foregroundStyle(Theme.paper).frame(width: 48, height: 48).liquidGlass(in: Circle()) }
-                    .accessibilityLabel("Sortera")
+                    .accessibilityLabel("Sort")
             }
         }
     }
@@ -87,7 +87,7 @@ private struct CloudRow: View {
     let wide: Bool
     private var facts: String {
         let date = entry.item.date?.formatted(date: .abbreviated, time: .omitted)
-        return [entry.item.ready ? nil : "Laddas ner", entry.item.size.map(cloudSize), date].compactMap { $0 }.joined(separator: " · ")
+        return [entry.item.ready ? nil : "Downloading", entry.item.size.map(cloudSize), date].compactMap { $0 }.joined(separator: " · ")
     }
     var body: some View {
         HStack(spacing: 16) {
@@ -128,7 +128,7 @@ private struct CloudFilesView: View {
         List {
             if let error { Text(error).foregroundStyle(Theme.accent).listRowBackground(Color.clear) }
             if let files {
-                if files.isEmpty { Text("Ingen video här.").foregroundStyle(Theme.dim).listRowBackground(Color.clear) }
+                if files.isEmpty { Text("No video here.").foregroundStyle(Theme.dim).listRowBackground(Color.clear) }
                 ForEach(files) { file in
                     Button { open(file) } label: {
                         HStack(spacing: 12) {

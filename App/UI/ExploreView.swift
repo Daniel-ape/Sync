@@ -28,14 +28,14 @@ struct ExploreView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if width == .regular {
-                        HStack(spacing: 16) { switches; SearchBox(text: $text, prompt: "Sök film eller serie") }.padding(.horizontal, 28)
+                        HStack(spacing: 16) { switches; SearchBox(text: $text, prompt: "Search movies and series") }.padding(.horizontal, 28)
                     } else {
-                        VStack(alignment: .leading, spacing: 14) { SearchBox(text: $text, prompt: "Sök film eller serie"); switches }.padding(.horizontal, 16)
+                        VStack(alignment: .leading, spacing: 14) { SearchBox(text: $text, prompt: "Search movies and series"); switches }.padding(.horizontal, 16)
                     }
                     if query.isEmpty && !animated { genres }
-                    if let error { Message(icon: "wifi.slash", heading: "Det gick inte att hämta", text: error, button: "Försök igen") { Task { await reload() } } }
-                    else if kinds.isEmpty { Message(icon: "film.stack", heading: "Inget valt", text: "Slå på filmer eller serier.") }
-                    else if titles.isEmpty && !loading { Message(icon: "magnifyingglass", heading: "Inga träffar", text: "Prova originaltiteln, till exempel den engelska.") }
+                    if let error { Message(icon: "wifi.slash", heading: "Could not load", text: error, button: "Try again") { Task { await reload() } } }
+                    else if kinds.isEmpty { Message(icon: "film.stack", heading: "Nothing selected", text: "Turn on movies or series.") }
+                    else if titles.isEmpty && !loading { Message(icon: "magnifyingglass", heading: "No results", text: "Try the original title.") }
                     PosterGrid(titles: titles) { Task { await more() } }
                     if loading { ProgressView().frame(maxWidth: .infinity).padding() }
                 }
@@ -55,8 +55,8 @@ struct ExploreView: View {
 
     private var switches: some View {
         HStack(spacing: 8) {
-            toggle("Filmer", films) { films.toggle() }
-            toggle("Serier", series) { series.toggle() }
+            toggle("Movies", films) { films.toggle() }
+            toggle("Series", series) { series.toggle() }
             toggle("Animerat", animated) { animated.toggle() }
         }
     }
@@ -76,8 +76,8 @@ struct ExploreView: View {
     private var genres: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                chip("Alla", nil)
-                ForEach(Catalog.genres.filter { $0 != "Animation" }, id: \.self) { chip(Catalog.swedish[$0] ?? $0, $0) }
+                chip("All", nil)
+                ForEach(Catalog.genres.filter { $0 != "Animation" }, id: \.self) { chip($0, $0) }
             }
             .padding(.horizontal, width == .regular ? 28 : 16)
         }
@@ -138,12 +138,12 @@ struct ListView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    PageTitle(name: "Min lista").padding(.horizontal, width == .regular ? 28 : 16)
+                    PageTitle(name: "My list").padding(.horizontal, width == .regular ? 28 : 16)
                     if app.library.watchlist.isEmpty {
-                        Message(icon: "bookmark", heading: "Listan är tom", text: "Håll in en affisch, eller öppna en titel, för att lägga den här.").padding(.top, 60)
+                        Message(icon: "bookmark", heading: "Your list is empty", text: "Hold a poster, or open a title, to add it here.").padding(.top, 60)
                     } else {
-                        Picker("Visa", selection: $kind) {
-                            Text("Allt").tag(Kind?.none)
+                        Picker("Show", selection: $kind) {
+                            Text("Everything").tag(Kind?.none)
                             ForEach(Kind.allCases) { Text($0.label).tag(Kind?.some($0)) }
                         }
                         .pickerStyle(.segmented).frame(maxWidth: 420).padding(.horizontal, width == .regular ? 28 : 16)

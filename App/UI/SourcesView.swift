@@ -40,7 +40,7 @@ private struct SourceList: View {
     @State private var full: Title?
     @State private var showAll = false
     @State private var opening: String?
-    @State private var step = "Letar efter källor"
+    @State private var step = "Looking for sources"
     @State private var error: String?
     @State private var playing: Playing?
     @State private var work: Task<Void, Never>?
@@ -96,10 +96,10 @@ private struct SourceList: View {
                 if target.episode != nil { Text(target.label).font(.headline).foregroundStyle(Theme.paper).multilineTextAlignment(.center) }
                 ProgressView().padding(.top, 8)
                 Text(step).font(.subheadline).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
-                Text("\(finder.all.count) hittade").font(.footnote.monospacedDigit()).foregroundStyle(Theme.dim)
+                Text("\(finder.all.count) found").font(.footnote.monospacedDigit()).foregroundStyle(Theme.dim)
                 Spacer()
-                Button("Välj källa själv") { auto = false }.buttonStyle(MainButton(filled: false))
-                Button("Avbryt") { dismiss() }.frame(minHeight: 44).foregroundStyle(Theme.dim)
+                Button("Choose source yourself") { auto = false }.buttonStyle(MainButton(filled: false))
+                Button("Cancel") { dismiss() }.frame(minHeight: 44).foregroundStyle(Theme.dim)
             }
             .padding(24)
             .frame(maxWidth: 480)
@@ -116,10 +116,10 @@ private struct SourceList: View {
             let good = Ranking.order(finder.all, app.preferences).first.map { ($0.kind != "magnet" || !$0.cachedOn.isEmpty) && $0.release.height >= min(1080, app.preferences.maxHeight) } ?? false
             if good && Date().timeIntervalSince(started) > 4 { break }
         }
-        var last = "Inga källor hittades. Lägg till paket under Inställningar, eller sök igen senare."
+        var last = "No sources found. Add packages in Settings, or search again later."
         for source in Ranking.order(finder.all, app.preferences).prefix(6) {
             if Task.isCancelled || !auto { return }
-            step = "Provar \(source.release.label) från \(source.provider)"
+            step = "Trying \(source.release.label) from \(source.provider)"
             do {
                 let stream = try await app.open(source, target)
                 if Task.isCancelled || !auto { return }
@@ -155,11 +155,11 @@ private struct SourceList: View {
                 Section {
                     if !finder.running && shown.isEmpty { nothing }
                     let hidden = finder.all.count - Ranking.visible(finder.all, app.preferences).count
-                    if hidden > 0 || showAll { Button(showAll ? "Använd mina filter" : "Visa \(hidden) dolda") { showAll.toggle() } }
+                    if hidden > 0 || showAll { Button(showAll ? "Use my filters" : "Show \(hidden) hidden") { showAll.toggle() } }
                 }
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 if !finder.answers.isEmpty {
-                    Section("Svar från dina källor") {
+                    Section("Answers from your sources") {
                         ForEach(finder.answers) { a in
                             HStack(alignment: .top) {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -170,7 +170,7 @@ private struct SourceList: View {
                                 Text("\(a.count)").font(.subheadline.monospacedDigit()).foregroundStyle(Theme.dim)
                             }
                         }
-                        Button("Sök igen") { Task { await finder.again(target, app) } }.disabled(finder.running)
+                        Button("Search again") { Task { await finder.again(target, app) } }.disabled(finder.running)
                     }
                     .listRowBackground(Theme.ink).listRowSeparatorTint(Theme.line)
                 }
@@ -180,18 +180,18 @@ private struct SourceList: View {
             .background(Theme.ink)
             .ignoresSafeArea(edges: .top)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button { work?.cancel(); dismiss() } label: { Image(systemName: "xmark").foregroundStyle(Theme.paper) }.accessibilityLabel("Stäng") } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button { work?.cancel(); dismiss() } label: { Image(systemName: "xmark").foregroundStyle(Theme.paper) }.accessibilityLabel("Close") } }
         }
     }
 
     @ViewBuilder private var nothing: some View {
         let on = app.packages.packages.filter(\.enabled).count + app.addons.filter { $0.enabled && $0.streams }.count
         if on == 0 {
-            Message(icon: "shippingbox", heading: "Inga paket är installerade", text: "Lägg till din vendor-länk under Inställningar, Paket. TorBox spelar upp filerna men hittar dem inte själv.")
+            Message(icon: "shippingbox", heading: "No packages installed", text: "Add your vendor link in Settings, Packages. TorBox plays the files but does not find them.")
         } else if finder.all.isEmpty {
-            Message(icon: "tray", heading: "Inga källor", text: "Nedan ser du vad varje källa svarade.")
+            Message(icon: "tray", heading: "No sources", text: "Below you can see what each source answered.")
         } else {
-            Message(icon: "line.3.horizontal.decrease.circle", heading: "Allt är dolt", text: "Dina filter döljer alla \(finder.all.count) träffar.")
+            Message(icon: "line.3.horizontal.decrease.circle", heading: "Everything is hidden", text: "Your filters hide all \(finder.all.count) results.")
         }
     }
 
@@ -206,7 +206,7 @@ private struct SourceList: View {
                     if target.episode != nil { Text(target.label).font(.headline).foregroundStyle(Theme.paper) }
                     HStack(spacing: 8) {
                         if finder.running { ProgressView().controlSize(.small) }
-                        Text(finder.running ? "\(finder.all.count) källor hittade, söker vidare" : "\(finder.all.count) källor hittade").font(.subheadline.monospacedDigit()).foregroundStyle(Theme.dim)
+                        Text(finder.running ? "\(finder.all.count) sources found, still searching" : "\(finder.all.count) sources found").font(.subheadline.monospacedDigit()).foregroundStyle(Theme.dim)
                     }
                 }
                 .padding(.horizontal, 16).padding(.bottom, 8)
@@ -215,17 +215,17 @@ private struct SourceList: View {
 
     @ViewBuilder private func menu(_ source: Source) -> some View {
         Text(source.name)
-        Button { open(source, native: false) } label: { Label("Spela", systemImage: "play") }
-        Button { open(source, native: true) } label: { Label("Spela med AirPlay (MP4)", systemImage: "airplayvideo") }
+        Button { open(source, native: false) } label: { Label("Play", systemImage: "play") }
+        Button { open(source, native: true) } label: { Label("Play with AirPlay (MP4)", systemImage: "airplayvideo") }
         ForEach(ExternalPlayer.allCases) { p in
-            Button { open(source, native: false, external: p) } label: { Label("Öppna i \(p.name)", systemImage: "arrow.up.forward.app") }
+            Button { open(source, native: false, external: p) } label: { Label("Open in \(p.name)", systemImage: "arrow.up.forward.app") }
         }
         if source.kind == "magnet" {
             ForEach(app.services) { s in
-                Button { cloud(source, s) } label: { Label("Lägg i \(s.name)", systemImage: "icloud.and.arrow.down") }
+                Button { cloud(source, s) } label: { Label("Add to \(s.name)", systemImage: "icloud.and.arrow.down") }
             }
         }
-        Button { UIPasteboard.general.string = source.url } label: { Label("Kopiera länken", systemImage: "doc.on.doc") }
+        Button { UIPasteboard.general.string = source.url } label: { Label("Copy link", systemImage: "doc.on.doc") }
     }
 
     private func open(_ source: Source, native: Bool, external: ExternalPlayer? = nil) {
@@ -253,7 +253,7 @@ private struct SourceList: View {
         }
         auto = false
         if let url = player.link(stream.url) {
-            openURL(url) { ok in if !ok { error = "\(player.name) verkar inte vara installerad." } }
+            openURL(url) { ok in if !ok { error = "\(player.name) does not seem to be installed." } }
         }
     }
 
@@ -262,7 +262,7 @@ private struct SourceList: View {
         Task {
             do {
                 try await client.addToCloud(source)
-                app.notice = "Tillagd i \(service.name). Försök spela när den är klar."
+                app.notice = "Added to \(service.name). Try playing it when it is ready."
             } catch { self.error = error.localizedDescription }
         }
     }
@@ -297,7 +297,7 @@ struct SourceRow: View {
                         Image(systemName: "bolt.fill")
                         if !source.cachedOn.isEmpty { Text(source.cachedOn.map(\.short).joined(separator: " ")) }
                     }
-                    .font(.caption2.bold()).accessibilityElement(children: .ignore).accessibilityLabel("Klar att spela")
+                    .font(.caption2.bold()).accessibilityElement(children: .ignore).accessibilityLabel("Ready to play")
                 }
             }
             .foregroundStyle(r.height >= 2160 && !r.cam ? Theme.ink : Theme.paper)
@@ -334,6 +334,6 @@ struct SourceRow: View {
         if let size = source.size { parts.append(size < 1_073_741_824 ? "\(Int(size / 1_048_576)) MB" : String(format: "%.1f GB", size / 1_073_741_824)) }
         if let rate = source.bitrate(minutes: minutes) { parts.append(String(format: "%.1f Mbit/s", rate)) }
         if let n = source.seeders, source.kind == "magnet", source.cachedOn.isEmpty { parts.append("\(n) seeders") }
-        return parts.joined(separator: "  ·  ").replacingOccurrences(of: ".", with: ",")
+        return parts.joined(separator: "  ·  ")
     }
 }

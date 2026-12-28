@@ -2,7 +2,7 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function withTimeout(promise, ms, what) {
   let t;
-  return Promise.race([promise, new Promise((_, no) => { t = setTimeout(() => no(new Error(`${what} svarade inte inom ${ms / 1000} s`)), ms); })])
+  return Promise.race([promise, new Promise((_, no) => { t = setTimeout(() => no(new Error(`${what} did not answer within ${ms / 1000} s`)), ms); })])
     .finally(() => clearTimeout(t));
 }
 

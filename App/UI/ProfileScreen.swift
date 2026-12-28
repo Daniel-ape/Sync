@@ -11,8 +11,8 @@ struct ProfileMark: View {
             Image("avatar-" + avatar).resizable().aspectRatio(contentMode: .fill).frame(width: size, height: size).clipShape(Circle())
         } else { letter }
     }
-    static let avatars: [(id: String, name: String)] = [("fox", "Räv"), ("owl", "Uggla"), ("robot", "Robot"), ("ghost", "Spöke"), ("axolotl", "Axolotl"), ("astronaut", "Astronaut"),
-                                                        ("panda", "Panda"), ("octopus", "Bläckfisk"), ("dragon", "Drake"), ("mushroom", "Svamp"), ("popcorn", "Popcorn"), ("bear", "Björn")]
+    static let avatars: [(id: String, name: String)] = [("fox", "Fox"), ("owl", "Owl"), ("robot", "Robot"), ("ghost", "Ghost"), ("axolotl", "Axolotl"), ("astronaut", "Astronaut"),
+                                                        ("panda", "Panda"), ("octopus", "Octopus"), ("dragon", "Dragon"), ("mushroom", "Mushroom"), ("popcorn", "Popcorn"), ("bear", "Bear")]
     private var letter: some View {
         Text(profile.name.prefix(1).uppercased())
             .font(Theme.display(size * 0.55)).foregroundStyle(Self.ink(profile.color))
@@ -37,7 +37,7 @@ struct ProfileScreen: View {
             if width == .regular, let backdrop {
                 VStack(alignment: .trailing, spacing: 8) {
                     TitleArt(title: backdrop, size: 40).frame(maxWidth: 320, maxHeight: 130, alignment: .trailing)
-                    Text(backdrop.genres.prefix(3).map { Catalog.swedish[$0] ?? $0 }.joined(separator: " · ")).font(.headline).foregroundStyle(Theme.paper)
+                    Text(backdrop.genres.prefix(3).map { $0 }.joined(separator: " · ")).font(.headline).foregroundStyle(Theme.paper)
                 }
                 .padding(36)
             }
@@ -45,7 +45,7 @@ struct ProfileScreen: View {
                 VStack(alignment: .leading, spacing: 26) {
                     VStack(alignment: .leading, spacing: 4) {
                         SyncLogo(height: 52)
-                        Text("Vem tittar?").font(.title3).foregroundStyle(Theme.paper)
+                        Text("Who's watching?").font(.title3).foregroundStyle(Theme.paper)
                     }
                     ForEach(app.profiles) { p in
                         HStack(spacing: 12) {
@@ -55,7 +55,7 @@ struct ProfileScreen: View {
                                         .overlay { Circle().strokeBorder(Theme.paper.opacity(p.id == app.profile.id ? 1 : 0), lineWidth: 3) }
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(p.name).font(.title2.weight(.bold)).foregroundStyle(Theme.paper).lineLimit(1)
-                                        if p.id == app.profile.id { Text("Tittar nu").font(.subheadline).foregroundStyle(Theme.dim) }
+                                        if p.id == app.profile.id { Text("Watching now").font(.subheadline).foregroundStyle(Theme.dim) }
                                     }
                                     Spacer(minLength: 0)
                                 }
@@ -63,13 +63,13 @@ struct ProfileScreen: View {
                             }
                             .buttonStyle(.plain)
                             Button { editing = p } label: { Image(systemName: "pencil").font(.headline).foregroundStyle(Theme.paper).frame(width: 46, height: 46).liquidGlass(in: Circle()) }
-                                .buttonStyle(.plain).accessibilityLabel("Ändra \(p.name)")
+                                .buttonStyle(.plain).accessibilityLabel("Edit \(p.name)")
                         }
                     }
                     Button { editing = Profile(id: UUID().uuidString, name: "", color: app.profiles.count) } label: {
                         HStack(spacing: 18) {
                             Image(systemName: "plus").font(.title.weight(.semibold)).frame(width: 84, height: 84).liquidGlass(in: Circle())
-                            Text("Ny profil").font(.title3.weight(.semibold))
+                            Text("New profile").font(.title3.weight(.semibold))
                         }
                         .foregroundStyle(Theme.paper)
                     }
@@ -98,8 +98,8 @@ private struct ProfileEditor: View {
                 Section {
                     HStack { Spacer(); ProfileMark(profile: profile, size: 120); Spacer() }.listRowBackground(Color.clear)
                 }
-                Section("Namn") { TextField("Namn", text: $profile.name) }
-                Section("Bild") {
+                Section("Name") { TextField("Name", text: $profile.name) }
+                Section("Picture") {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 12)], spacing: 12) {
                         ForEach(ProfileMark.avatars, id: \.id) { a in
                             pick(on: profile.avatar == a.id, label: a.name) { profile.avatar = a.id } content: {
@@ -109,10 +109,10 @@ private struct ProfileEditor: View {
                     }
                     .padding(.vertical, 8)
                 }
-                Section("Eller din bokstav") {
+                Section("Or your initial") {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 12)], spacing: 12) {
                         ForEach(ProfileMark.colors.indices, id: \.self) { i in
-                            pick(on: profile.avatar == nil && profile.color % ProfileMark.colors.count == i, label: "Färg \(i + 1)") { profile.avatar = nil; profile.color = i } content: {
+                            pick(on: profile.avatar == nil && profile.color % ProfileMark.colors.count == i, label: "Color \(i + 1)") { profile.avatar = nil; profile.color = i } content: {
                                 ProfileMark(profile: Profile(id: "", name: profile.name.isEmpty ? "?" : profile.name, color: i), size: 62)
                             }
                         }
@@ -120,13 +120,13 @@ private struct ProfileEditor: View {
                     .padding(.vertical, 8)
                 }
                 if profile.id != Profile.first.id && app.profiles.contains(where: { $0.id == profile.id }) {
-                    Button("Ta bort profilen med lista och historik", role: .destructive) { app.remove(profile); dismiss() }
+                    Button("Delete profile with its list and history", role: .destructive) { app.remove(profile); dismiss() }
                 }
             }
-            .navigationTitle("Profil")
+            .navigationTitle("Profile")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Avbryt") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Spara") { app.save(profile); dismiss() }.disabled(profile.name.trimmingCharacters(in: .whitespaces).isEmpty) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { app.save(profile); dismiss() }.disabled(profile.name.trimmingCharacters(in: .whitespaces).isEmpty) }
             }
         }
     }
