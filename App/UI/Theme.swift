@@ -245,3 +245,27 @@ struct Message: View {
         .frame(maxWidth: .infinity)
     }
 }
+
+/// Keeps the rows of a list at a comfortable width. The list itself still fills the screen, so it scrolls from anywhere.
+private struct ReadableRows: ViewModifier {
+    @State private var room: CGFloat = 0
+    func body(content: Content) -> some View {
+        inset(content)
+            .frame(maxWidth: .infinity)
+            .background {
+                GeometryReader { g in
+                    Color.clear.onAppear { room = g.size.width }.onChange(of: g.size.width) { room = $0 }
+                }
+            }
+    }
+    @ViewBuilder private func inset(_ content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            // nil keeps the system's own margin where the screen is narrow.
+            content.contentMargins(.horizontal, room > 800 ? (room - 760) / 2 : nil, for: .scrollContent)
+        } else { content }
+    }
+}
+
+extension View {
+    func readableRows() -> some View { modifier(ReadableRows()) }
+}

@@ -66,7 +66,7 @@ struct SettingsView: View {
             }
             .movesDock()
             .scrollContentBackground(.hidden)
-            .frame(maxWidth: 760).frame(maxWidth: .infinity)
+            .readableRows()
             .background(Theme.ink)
             .toolbar(.hidden, for: .navigationBar)
         }
@@ -79,7 +79,7 @@ struct SettingsView: View {
     private func go<D: View>(_ name: String, _ icon: String, _ value: String = "", on: Bool = true, @ViewBuilder _ page: @escaping () -> D) -> some View {
         NavigationLink {
             page().scrollContentBackground(.hidden)
-                .frame(maxWidth: 760).frame(maxWidth: .infinity)
+                .readableRows()
                 .background(Theme.ink)
                 .navigationBarTitleDisplayMode(.inline)
                 .withoutDock().toolbar(.visible, for: .navigationBar)
