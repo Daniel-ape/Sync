@@ -83,6 +83,17 @@ final class AppModel: ObservableObject {
         return Deck.choose(own: own, popular: popular, watched: library.watched.union(library.progress.keys), minutes: minutes)
     }
 
+    /// Titles like this one: from TMDB or Trakt when connected, otherwise by genre.
+    func similar(_ title: Title) async -> [Title] {
+        let movie = title.kind == .movie
+        if hasTMDB, let id = title.tmdb, let found = try? await tmdb?.titles((movie ? "movie/" : "tv/") + id + "/recommendations", title.kind), !found.isEmpty { return found }
+        if trakt?.isConnected == true,
+           let found = try? await titles(HomeEntry(name: "", origin: .trakt, path: (movie ? "movies/" : "shows/") + title.id + "/related", kind: title.kind)), !found.isEmpty { return found }
+        var pool: [Title] = []
+        for genre in title.genres.prefix(2) { pool += (try? await catalog.list(title.kind, .popular, genre: genre)) ?? [] }
+        return Similar.pick(title, from: pool)
+    }
+
     /// New episodes of every series in the list or being watched.
     func airings() async -> [Airing] {
         var seen = Set<String>()

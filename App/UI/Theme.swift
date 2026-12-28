@@ -87,7 +87,7 @@ struct ShelfView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if width == .regular { Text(shelf.name).font(Theme.display(38)).foregroundStyle(Theme.paper).padding(.horizontal, 16) }
+                if width == .regular { Text(shelf.name).font(Theme.display(38)).foregroundStyle(Theme.paper).pageSides() }
                 PosterGrid(titles: titles) { Task { await more() } }
             }
             .padding(.top, width == .regular ? 40 : 8).padding(.bottom, 8)
@@ -130,12 +130,12 @@ struct PosterRow: View {
                     if let shelf { NavigationLink("Show all", value: shelf).font(.subheadline.weight(.medium)).frame(minHeight: 36).contentShape(Rectangle()) }
                 }
                 .frame(minHeight: 36)
-                .padding(.horizontal, 16)
+                .pageSides()
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 10) {
                         ForEach(titles) { t in NavigationLink(value: t) { Poster(title: t).frame(width: size) }.buttonStyle(.plain) }
                     }
-                    .padding(.horizontal, 16)
+                    .pageSides()
                 }
                 .frame(height: size * 1.5)
             }
@@ -269,4 +269,38 @@ private struct ReadableRows: ViewModifier {
 
 extension View {
     func readableRows() -> some View { modifier(ReadableRows()) }
+}
+
+/// The same margin on every page, so headings, rows and buttons line up.
+private struct PageSides: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var width
+    func body(content: Content) -> some View { content.padding(.horizontal, width == .regular ? 28 : 16) }
+}
+extension View {
+    func pageSides() -> some View { modifier(PageSides()) }
+}
+
+/// Page title with a line under it, and room for one button to the right.
+struct PageHeader<T: View>: View {
+    let name: String
+    var detail: String = ""
+    @ViewBuilder let button: () -> T
+    var body: some View {
+        HStack(alignment: .bottom) {
+            VStack(alignment: .leading, spacing: 4) {
+                PageTitle(name: name)
+                if !detail.isEmpty { Text(detail).font(.subheadline).foregroundStyle(Theme.dim) }
+            }
+            Spacer()
+            button()
+        }
+    }
+}
+
+/// The round button used for sorting.
+struct SortIcon: View {
+    var body: some View {
+        Image(systemName: "arrow.up.arrow.down").font(.headline).foregroundStyle(Theme.paper).frame(width: 48, height: 48).liquidGlass(in: Circle())
+            .accessibilityLabel("Sort")
+    }
 }

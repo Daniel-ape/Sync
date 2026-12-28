@@ -274,6 +274,11 @@ var finishedLib = Library(); _ = finishedLib.report(Target(title: card("tt1")), 
 check("a finished film is counted once", finishedLib.history?.count == 1 && finishedLib.history?[0].minutes == 100)
 check("older libraries still load", (try? JSONDecoder().decode(Library.self, from: Data(#"{"watchlist":[],"watched":["tt1"],"progress":{}}"#.utf8)))?.watched == ["tt1"])
 
+func genre(_ id: String, _ g: [String], _ year: String = "2000") -> Title { var t = card(id); t.genres = g; t.year = year; return t }
+check("similar by genre", Similar.pick(genre("a", ["Drama", "Crime"]), from: [genre("b", ["Drama"]), genre("a", ["Drama"]), genre("c", ["Crime", "Drama"]), genre("d", ["Comedy"]), genre("b", ["Drama"])]).map(\.id) == ["c", "b"])
+check("recent searches", RecentSearches.add("matrix", to: ["mat", "alien", "Matrix"]) == ["matrix", "alien"] && RecentSearches.add("j", to: (1...8).map(String.init)).count == 8)
+check("list order", ListOrder.sort([genre("b", [], "1999"), genre("a", [], "2020–")], "year").map(\.id) == ["a", "b"] && ListOrder.sort([card("x", nil, "5"), card("y", nil, "8")], "rating").map(\.id) == ["y", "x"])
+
 // Home rows
 check("home starts with the standard rows", Preferences().home == HomeEntry.standard && Set(HomeEntry.standard.map(\.id)).count == HomeEntry.standard.count)
 var mineHome = Preferences(); mineHome.hiddenRows = ["Action"]

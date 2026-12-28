@@ -12,6 +12,7 @@ struct DetailView: View {
     @State private var wholeText = false
     @State private var info = false
     @State private var forgetting = false
+    @State private var similar: [Title] = []
     @Environment(\.horizontalSizeClass) private var width
 
     private var side: CGFloat { width == .regular ? 28 : 16 }
@@ -39,17 +40,18 @@ struct DetailView: View {
                         }
                         .padding(.horizontal, side)
                     }
-                VStack(alignment: .leading, spacing: 20) {
-                    if let text = title.overview {
-                        Text(text).font(.body).foregroundStyle(Theme.paper.opacity(0.88)).lineLimit(wholeText ? nil : 4)
-                            .onTapGesture { withAnimation { wholeText.toggle() } }
+                if width == .regular {
+                    // Buttons to the left, everything to read to the right.
+                    HStack(alignment: .top, spacing: 48) {
+                        VStack(alignment: .leading, spacing: 14) { actions; problem }.frame(width: 380)
+                        VStack(alignment: .leading, spacing: 18) { story; people }.frame(maxWidth: 620, alignment: .leading)
                     }
-                    actions
-                    if let error { Text(error).font(.footnote).foregroundStyle(Theme.accent) }
+                    .padding(.horizontal, side)
+                } else {
+                    VStack(alignment: .leading, spacing: 18) { actions; problem; story; people }.padding(.horizontal, side)
                 }
-                .frame(maxWidth: 560, alignment: .leading)
-                .padding(.horizontal, side)
-                clips.padding(.horizontal, side)
+                clips
+                PosterRow(heading: "More like this", titles: similar)
             }
             .padding(.bottom, 32)
         }
@@ -62,6 +64,7 @@ struct DetailView: View {
             do {
                 full = try await app.fullTitle(start)
             } catch { self.error = error.localizedDescription }
+            similar = await app.similar(title)
         }
         .task(id: target?.id) {
             // A short pause, so that just passing by does not start a search.
@@ -75,10 +78,35 @@ struct DetailView: View {
         .fullScreenCover(item: $play) { SourcesView(target: $0.target, auto: $0.auto) }
     }
 
+    @ViewBuilder private var problem: some View {
+        if let error { Text(error).font(.footnote).foregroundStyle(Theme.accent) }
+    }
+    @ViewBuilder private var story: some View {
+        if let text = title.overview {
+            Text(text).font(.body).foregroundStyle(Theme.paper.opacity(0.88)).lineLimit(wholeText ? nil : 5)
+                .onTapGesture { withAnimation { wholeText.toggle() } }
+        }
+    }
+    @ViewBuilder private var people: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            credit("Director", title.directors.prefix(3))
+            credit("Cast", title.cast.prefix(5))
+        }
+    }
+    @ViewBuilder private func credit(_ name: String, _ who: ArraySlice<String>) -> some View {
+        if !who.isEmpty {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(name).foregroundStyle(Theme.dim).frame(width: 64, alignment: .leading)
+                Text(who.joined(separator: ", ")).foregroundStyle(Theme.paper)
+            }
+            .font(.subheadline)
+        }
+    }
+
     @ViewBuilder private var clips: some View {
         if !title.trailers.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Trailers and clips").font(Theme.display(24)).foregroundStyle(Theme.paper)
+                Text("Trailers and clips").font(Theme.display(22)).foregroundStyle(Theme.paper).padding(.horizontal, side)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {
                         ForEach(Array(title.trailers.prefix(8).enumerated()), id: \.element) { number, id in
@@ -91,6 +119,7 @@ struct DetailView: View {
                             .buttonStyle(.plain).accessibilityLabel("Clip \(number + 1), opens on YouTube")
                         }
                     }
+                    .padding(.horizontal, side)
                 }
             }
         }
@@ -131,7 +160,7 @@ struct DetailView: View {
                 Button(role: .destructive) { forgetting = true } label: { Label("Forget history", systemImage: "trash") }
             } label: { rowLabel("Manage", "slider.horizontal.3") }
         }
-        .frame(maxWidth: 440)
+        .frame(maxWidth: 480)
     }
 
     private func begin(_ target: Target?) {

@@ -88,7 +88,7 @@ struct HomeView: View {
             .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 16)
+        .pageSides()
     }
 
     private var key: String { ([app.profile.id, "\(app.trakt?.isConnected == true)", "\(app.hasTMDB)"] + app.preferences.home.map(\.id)).joined(separator: " ") }
@@ -150,7 +150,7 @@ private struct WideHero: View {
                         if let text = title.overview { Text(text).font(.subheadline).foregroundStyle(Theme.paper.opacity(0.88)).lineLimit(2) }
                     }
                     .frame(maxWidth: 430, alignment: .leading)
-                    .padding(.leading, 24)
+                    .padding(.leading, 28)
                 }
                 .contentShape(Rectangle())
             }
@@ -175,7 +175,7 @@ private struct Hero: View {
                         FactLine(title: title)
                         if let text = title.overview { Text(text).font(.subheadline).foregroundStyle(Theme.paper.opacity(0.85)).lineLimit(2).multilineTextAlignment(.leading) }
                     }
-                    .padding(.horizontal, 16)
+                    .pageSides()
                     .frame(maxWidth: 560, alignment: .leading)
                 }
         }
@@ -217,7 +217,7 @@ struct ContinueRow: View {
     var body: some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text(heading).font(Theme.display(22)).foregroundStyle(Theme.paper).padding(.horizontal, 16)
+                Text(heading).font(Theme.display(22)).foregroundStyle(Theme.paper).pageSides()
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
                         ForEach(items) { item in
@@ -225,7 +225,7 @@ struct ContinueRow: View {
                                 .contextMenu { Button("Remove from here", role: .destructive) { app.removeFromContinue(item) } }
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .pageSides()
                 }
                 .frame(height: ContinueCard.size(width == .regular).height + 56)
             }

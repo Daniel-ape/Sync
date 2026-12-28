@@ -206,7 +206,7 @@ struct WatchingView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 28).padding(.vertical, 20)
+                .pageSides().padding(.vertical, 20)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .movesDock()

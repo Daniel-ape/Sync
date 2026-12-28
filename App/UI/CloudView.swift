@@ -42,7 +42,7 @@ struct CloudView: View {
                         }
                     }
                 }
-                .padding(.horizontal, side).padding(.vertical, 20).padding(.top, width == .regular ? 76 : 0)
+                .padding(.horizontal, side).padding(.vertical, 20)
             }
             .movesDock()
             .background(Theme.ink)
@@ -53,17 +53,11 @@ struct CloudView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Cloud").font(Theme.display(width == .regular ? 52 : 40)).foregroundStyle(Theme.paper)
-                if !all.isEmpty { Text("\(all.count) folders and files · \(cloudSize(all.compactMap(\.item.size).reduce(0, +)))").font(.subheadline).foregroundStyle(Theme.dim) }
-            }
-            Spacer()
+        PageHeader(name: "Cloud", detail: all.isEmpty ? "" : "\(all.count) folders and files · \(cloudSize(all.compactMap(\.item.size).reduce(0, +)))") {
             if !all.isEmpty {
                 Menu {
                     Picker("Sort", selection: $order) { Text("Newest first").tag("date"); Text("Name").tag("name"); Text("Largest first").tag("size") }
-                } label: { Image(systemName: "arrow.up.arrow.down").font(.headline).foregroundStyle(Theme.paper).frame(width: 48, height: 48).liquidGlass(in: Circle()) }
-                    .accessibilityLabel("Sort")
+                } label: { SortIcon() }
             }
         }
     }

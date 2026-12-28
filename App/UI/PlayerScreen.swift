@@ -305,6 +305,8 @@ private struct VLCPlayerScreen: View {
     @State private var ended = false
     @State private var speed = 1.0
     @State private var prepared = false
+    @State private var locked = false
+    @State private var boosting = false
 
     init(stream: Stream, target: Target, full: Title, next: Target?, previous: Target?, subtitleSize: Int, finish: @escaping (PlayerResult) -> Void) {
         _model = StateObject(wrappedValue: VLCModel(subtitleSize: subtitleSize))
@@ -325,8 +327,12 @@ private struct VLCPlayerScreen: View {
             VLCSurface(model: model).ignoresSafeArea()
             gestures
             if model.phase == .loading { ProgressView().controlSize(.large).tint(.white) }
-            if controls { overlay.transition(.opacity) }
-            if nearEnd {
+            if controls { Group { if locked { unlock } else { overlay } }.transition(.opacity) }
+            if boosting {
+                Label("2×", systemImage: "forward.fill").font(.headline).padding(.horizontal, 16).frame(minHeight: 40).liquidGlass(in: Capsule())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 24).allowsHitTesting(false)
+            }
+            if nearEnd, !locked {
                 Button { leave(.next) } label: { Label("Next episode", systemImage: "forward.end.fill").font(.headline).padding(.horizontal, 18).frame(minHeight: 48).liquidGlass(in: Capsule(), tint: Theme.accent) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(.trailing, 24).padding(.bottom, controls ? 160 : 28)
@@ -409,12 +415,29 @@ private struct VLCPlayerScreen: View {
         HStack(spacing: 0) {
             ForEach([-skip, skip], id: \.self) { step in
                 Color.clear.contentShape(Rectangle())
-                    .onTapGesture(count: 2) { model.seek(model.time + step); showControls() }
-                    .onTapGesture { if controls { withAnimation { controls = false } } else { showControls() } }
+                    .onTapGesture(count: 2) { if locked { showControls() } else { model.seek(model.time + step); showControls() } }
+                    .onTapGesture { if controls { withAnimation(.easeOut(duration: 0.2)) { controls = false } } else { showControls() } }
+                    .onLongPressGesture(minimumDuration: 0.4) {
+                        guard !locked, model.phase == .playing else { return }
+                        boosting = true
+                        model.setSpeed(max(speed, 1) * 2)
+                        withAnimation(.easeOut(duration: 0.2)) { controls = false }
+                    } onPressingChanged: { down in
+                        if !down, boosting { boosting = false; model.setSpeed(speed) }
+                    }
             }
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
+    }
+
+    /// The only thing on screen while it is locked, so that a hand or a child cannot stop the film.
+    private var unlock: some View {
+        Button { locked = false; showControls() } label: {
+            Label("Unlock", systemImage: "lock.fill").font(.headline).padding(.horizontal, 22).frame(minHeight: 52).liquidGlass(in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(.bottom, 36)
     }
 
     private var overlay: some View {
@@ -433,6 +456,7 @@ private struct VLCPlayerScreen: View {
                         Text(stream.name).font(.caption).opacity(0.7).lineLimit(1).truncationMode(.middle)
                     }
                     Spacer(minLength: 12)
+                    button("lock.open.fill", "Lock the screen") { locked = true; showControls() }
                     button("captions.bubble.fill", "Choose subtitles") { open(.subtitles) }
                     button("music.note", "Choose audio track") { open(.audio) }
                     button("gearshape.fill", "Speed and sleep timer") { open(.settings) }

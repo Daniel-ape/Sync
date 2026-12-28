@@ -32,6 +32,7 @@ struct ExploreView: View {
                     } else {
                         VStack(alignment: .leading, spacing: 14) { SearchBox(text: $text, prompt: "Search movies and series"); switches }.padding(.horizontal, 16)
                     }
+                    if query.isEmpty && !app.preferences.searches.isEmpty { recent }
                     if query.isEmpty && !animated { genres }
                     if let error { Message(icon: "wifi.slash", heading: "Could not load", text: error, button: "Try again") { Task { await reload() } } }
                     else if kinds.isEmpty { Message(icon: "film.stack", heading: "Nothing selected", text: "Turn on movies or series.") }
@@ -50,6 +51,26 @@ struct ExploreView: View {
         .task(id: key) {
             if !query.isEmpty { try? await Task.sleep(nanoseconds: 350_000_000) }
             if !Task.isCancelled { await reload() }
+            // A search that stays on screen for a while is worth remembering.
+            guard query.count > 2, !titles.isEmpty else { return }
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            if !Task.isCancelled { app.preferences.searches = RecentSearches.add(query, to: app.preferences.searches) }
+        }
+    }
+
+    private var recent: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(app.preferences.searches, id: \.self) { old in
+                    Button { text = old } label: {
+                        Label(old, systemImage: "clock.arrow.circlepath").font(.subheadline.weight(.medium)).lineLimit(1).padding(.horizontal, 14).frame(minHeight: 38)
+                            .foregroundStyle(Theme.paper).background(Theme.panel, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Button("Clear") { app.preferences.searches = [] }.font(.subheadline.weight(.medium)).frame(minHeight: 38).padding(.horizontal, 6)
+            }
+            .pageSides()
         }
     }
 
@@ -132,13 +153,25 @@ struct ExploreView: View {
 
 struct ListView: View {
     @EnvironmentObject private var app: AppModel
-    @Environment(\.horizontalSizeClass) private var width
     @State private var kind: Kind?
+    @State private var unseen = false
+    private var titles: [Title] {
+        let list = app.library.watchlist.filter { (kind == nil || $0.kind == kind) && !(unseen && app.library.watched.contains($0.id)) }
+        return ListOrder.sort(list, app.preferences.listOrder)
+    }
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    PageTitle(name: "My list").padding(.horizontal, width == .regular ? 28 : 16)
+                    PageHeader(name: "My list", detail: app.library.watchlist.isEmpty ? "" : titles.count == 1 ? "1 title" : "\(titles.count) titles") {
+                        if !app.library.watchlist.isEmpty {
+                            Menu {
+                                Picker("Sort", selection: $app.preferences.listOrder) { ForEach(ListOrder.allCases) { Text($0.name).tag($0.rawValue) } }
+                                Toggle("Hide watched movies", isOn: $unseen)
+                            } label: { SortIcon() }
+                        }
+                    }
+                    .pageSides()
                     if app.library.watchlist.isEmpty {
                         Message(icon: "bookmark", heading: "Your list is empty", text: "Hold a poster, or open a title, to add it here.").padding(.top, 60)
                     } else {
@@ -146,8 +179,9 @@ struct ListView: View {
                             Text("Everything").tag(Kind?.none)
                             ForEach(Kind.allCases) { Text($0.label).tag(Kind?.some($0)) }
                         }
-                        .pickerStyle(.segmented).frame(maxWidth: 420).padding(.horizontal, width == .regular ? 28 : 16)
-                        PosterGrid(titles: app.library.watchlist.filter { kind == nil || $0.kind == kind })
+                        .pickerStyle(.segmented).frame(maxWidth: 420).pageSides()
+                        if titles.isEmpty { Text("Nothing here with these choices.").foregroundStyle(Theme.dim).pageSides() }
+                        PosterGrid(titles: titles)
                     }
                 }
                 .padding(.vertical, 20)

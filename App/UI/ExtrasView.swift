@@ -21,7 +21,7 @@ struct QuickRow: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 4)
+        .pageSides().padding(.vertical, 4)
         .fullScreenCover(item: $open) { e in
             switch e {
             case .pick: PickView()
