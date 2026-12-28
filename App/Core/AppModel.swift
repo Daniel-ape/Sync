@@ -267,6 +267,7 @@ final class SourceFinder: ObservableObject {
     @Published private(set) var running = false
     @Published private(set) var problems = 0
     @Published private(set) var origins = 0
+    @Published private(set) var answers: [Answer] = []
     private var checked = Set<String>()
 
     func search(_ target: Target, _ app: AppModel) async {
@@ -279,6 +280,7 @@ final class SourceFinder: ObservableObject {
                     for r in reports {
                         self.origins += 1
                         if r.error != nil { self.problems += 1 }
+                        self.note(r.provider, r.sources.count, r.error)
                         self.add(r.sources)
                     }
                     Task { await self.checkCache(app) }
@@ -287,7 +289,12 @@ final class SourceFinder: ObservableObject {
             for addon in app.addons where addon.enabled && addon.streams {
                 group.addTask { @MainActor in
                     self.origins += 1
-                    do { self.add(try await AddonClient().sources(addon, target)) } catch {
+                    do {
+                        let list = try await AddonClient().sources(addon, target)
+                        self.add(list)
+                        self.note(addon.name, list.count, nil)
+                    } catch {
+                        self.note(addon.name, 0, error.localizedDescription)
                         self.problems += 1
                         app.packages.add(log: "error", "\(addon.name): \(error.localizedDescription)")
                     }
@@ -296,6 +303,21 @@ final class SourceFinder: ObservableObject {
             }
         }
         await checkCache(app)
+    }
+
+    private func note(_ name: String, _ count: Int, _ error: String?) {
+        if let i = answers.firstIndex(where: { $0.name == name }) { answers[i].count += count; answers[i].error = answers[i].error ?? error }
+        else { answers.append(Answer(name: name, count: count, error: error)) }
+    }
+
+    func again(_ target: Target, _ app: AppModel) async {
+        guard !running else { return }
+        all = []
+        answers = []
+        problems = 0
+        origins = 0
+        checked = []
+        await search(target, app)
     }
 
     /// The same torrent often comes from several places. Keep the first, note the best seeder count.
@@ -311,8 +333,12 @@ final class SourceFinder: ObservableObject {
         guard !hashes.isEmpty else { return }
         checked.formUnion(hashes)
         for service in app.services where service.canCheckCache {
-            guard let found = try? await app.debrid(service)?.cached(Array(hashes)) else { continue }
-            for i in all.indices where all[i].hash.map(found.contains) == true { all[i].cached = (all[i].cachedOn + [service]) }
+            var found = Set<String>()
+            do { found = try await app.debrid(service)?.cached(Array(hashes)) ?? [] } catch {
+                app.packages.add(log: "error", "\(service.name): \(error.localizedDescription)")
+                continue
+            }
+            for i in all.indices where all[i].hash.map(found.contains) == true && !all[i].cachedOn.contains(service) { all[i].cached = (all[i].cachedOn + [service]) }
         }
     }
 }

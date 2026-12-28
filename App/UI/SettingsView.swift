@@ -300,8 +300,6 @@ struct PackagesView: View {
     @State private var link = ""
     @State private var busy = false
     @State private var message = ""
-    @State private var vendorName = ""
-    @State private var vendorPackages: [VendorEntry] = []
 
     var body: some View {
         List {
@@ -309,26 +307,13 @@ struct PackagesView: View {
                 TextField("Länk till vendor eller paket", text: $link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button(busy ? "Hämtar…" : "Lägg till") { add(link) }.disabled(busy || link.isEmpty)
             } footer: { Text(message.isEmpty ? "Samma länkar som i Syncler. Lägg bara till paket från någon du litar på, de kör kod i appen." : message) }
-            if !vendorPackages.isEmpty {
-                Section(vendorName) {
-                    ForEach(vendorPackages) { entry in
-                        Button { add(entry.manifest) } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(entry.description.isEmpty ? entry.manifest : entry.description).foregroundStyle(Theme.paper)
-                                Text(entry.manifest).font(.caption).foregroundStyle(Theme.dim).lineLimit(1)
-                            }
-                        }
-                        .disabled(busy)
-                    }
-                }
-            }
             Section("Installerade") {
                 ForEach(store.packages) { package in
                     VStack(alignment: .leading, spacing: 8) {
                         Toggle(isOn: Binding(get: { package.enabled }, set: { store.setEnabled(package, $0) })) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(package.name)
-                                Text(package.type.capitalized + (package.providers.isEmpty ? "" : " · \(package.providers.count) källor")).font(.caption).foregroundStyle(Theme.dim)
+                                Text(package.type.capitalized + (package.providers.isEmpty ? "" : " · \(package.providers.count) källor") + (package.needsAppToken == true ? " · kan kräva Synclers nyckel" : "")).font(.caption).foregroundStyle(Theme.dim)
                             }
                         }
                         ForEach(package.accounts) { account in
@@ -363,9 +348,10 @@ struct PackagesView: View {
                 switch try await store.add(link: address) {
                 case .installed(let name): message = "\(name) är installerat."
                 case .vendor(let name, let entries):
-                    vendorName = name
-                    vendorPackages = entries
-                    message = "Välj vilka paket du vill installera."
+                    guard !entries.isEmpty else { throw EngineError("\(name) innehåller inga paket") }
+                    message = "Installerar \(entries.count) paket från \(name)…"
+                    let result = await store.addAll(entries)
+                    message = "\(result.done.count) av \(entries.count) paket från \(name) installerades." + (result.failed.isEmpty ? "" : "\n\nDe här gick inte:\n" + result.failed.joined(separator: "\n"))
                 }
             } catch {
                 message = "Det gick inte: \(error.localizedDescription)"

@@ -6,10 +6,13 @@ struct SpolaApp: App {
 
     init() {
         URLCache.shared = URLCache(memoryCapacity: 40_000_000, diskCapacity: 400_000_000)
-        let bar = UINavigationBarAppearance()
-        bar.configureWithTransparentBackground()
-        bar.backgroundEffect = UIBlurEffect(style: .systemChromeMaterialDark)
-        UINavigationBar.appearance().standardAppearance = bar
+        // iOS 26 and later draw their own glass bars, and a custom look would switch that off.
+        if #unavailable(iOS 26.0) {
+            let bar = UINavigationBarAppearance()
+            bar.configureWithTransparentBackground()
+            bar.backgroundEffect = UIBlurEffect(style: .systemChromeMaterialDark)
+            UINavigationBar.appearance().standardAppearance = bar
+        }
     }
 
     var body: some Scene {
@@ -77,42 +80,31 @@ enum Page: String, CaseIterable, Identifiable {
     var icon: String { ["home": "play.rectangle.fill", "watching": "play.fill", "explore": "magnifyingglass", "list": "bookmark.fill", "cloud": "cloud.fill", "settings": "gearshape.fill"][rawValue]! }
 }
 
-/// The iPad's menu: a floating dock at the top. Pages scroll underneath it.
-/// In narrow windows only the chosen page shows its name.
+/// The iPad's menu: a floating glass dock at the top, icons only. Home scrolls underneath it.
 private struct Dock: View {
     @EnvironmentObject private var app: AppModel
+    @Namespace private var space
     @Binding var tab: Page
     let switchProfile: () -> Void
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            items(allNames: true)
-            items(allNames: false)
-        }
-        .padding(6)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay { Capsule().strokeBorder(Color.white.opacity(0.15)) }
-        .shadow(color: .black.opacity(0.6), radius: 18, y: 10)
-        .padding(.horizontal, 16).padding(.vertical, 8)
-        .frame(maxWidth: .infinity)
-    }
-    private func items(allNames: Bool) -> some View {
-        HStack(spacing: 2) {
-            Button(action: switchProfile) { ProfileMark(profile: app.profile, size: 38).clipShape(Circle()).frame(width: 48, height: 48) }
+        HStack(spacing: 4) {
+            Button(action: switchProfile) { ProfileMark(profile: app.profile, size: 38).clipShape(Circle()).frame(width: 54, height: 48) }
                 .buttonStyle(.plain).accessibilityLabel("Byt profil, \(app.profile.name)")
             ForEach(Page.allCases) { p in
-                Button { withAnimation(.easeOut(duration: 0.2)) { tab = p } } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: p.icon).font(.system(size: 17, weight: .semibold))
-                        if allNames || tab == p { Text(p.name).font(.subheadline.weight(.medium)).fixedSize() }
-                    }
-                    .padding(.horizontal, 15).frame(minHeight: 48)
-                    .foregroundStyle(tab == p ? Theme.paper : Theme.paper.opacity(0.75))
-                    .background(tab == p ? Theme.accent : .clear, in: Capsule())
-                    .contentShape(Capsule())
+                Button { withAnimation(.easeOut(duration: 0.25)) { tab = p } } label: {
+                    Image(systemName: p.icon).font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(Theme.paper.opacity(tab == p ? 1 : 0.8))
+                        .frame(width: 58, height: 48)
+                        .background { if tab == p { Capsule().fill(Theme.accent).matchedGeometryEffect(id: "chosen", in: space) } }
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain).accessibilityLabel(p.name).accessibilityAddTraits(tab == p ? .isSelected : [])
             }
         }
+        .padding(6)
+        .liquidGlass(in: Capsule())
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
     }
 }
 

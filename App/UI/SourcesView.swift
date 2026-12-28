@@ -158,14 +158,27 @@ private struct SourceList: View {
                 .listRowBackground(Theme.ink).listRowSeparatorTint(Theme.line).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
 
                 Section {
-                    if !finder.running && shown.isEmpty {
-                        Message(icon: "tray", heading: "Inga källor", text: finder.all.isEmpty ? "Inget paket hittade något. Under Inställningar kan du lägga till fler paket och läsa loggen." : "Alla träffar döljs av dina filter.")
-                    }
+                    if !finder.running && shown.isEmpty { nothing }
                     let hidden = finder.all.count - Ranking.visible(finder.all, app.preferences).count
                     if hidden > 0 || showAll { Button(showAll ? "Använd mina filter" : "Visa \(hidden) dolda") { showAll.toggle() } }
-                    if finder.problems > 0 { Text("\(finder.problems) av \(finder.origins) källor svarade inte. Se loggen under Inställningar.").font(.footnote).foregroundStyle(Theme.dim) }
                 }
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                if !finder.answers.isEmpty {
+                    Section("Svar från dina källor") {
+                        ForEach(finder.answers) { a in
+                            HStack(alignment: .top) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(a.name).font(.subheadline)
+                                    if let error = a.error { Text(error).font(.caption).foregroundStyle(Theme.accent) }
+                                }
+                                Spacer()
+                                Text("\(a.count)").font(.subheadline.monospacedDigit()).foregroundStyle(Theme.dim)
+                            }
+                        }
+                        Button("Sök igen") { Task { await finder.again(target, app) } }.disabled(finder.running)
+                    }
+                    .listRowBackground(Theme.ink).listRowSeparatorTint(Theme.line)
+                }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
@@ -173,6 +186,17 @@ private struct SourceList: View {
             .ignoresSafeArea(edges: .top)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Stäng") { work?.cancel(); dismiss() } } }
+        }
+    }
+
+    @ViewBuilder private var nothing: some View {
+        let on = app.packages.packages.filter(\.enabled).count + app.addons.filter { $0.enabled && $0.streams }.count
+        if on == 0 {
+            Message(icon: "shippingbox", heading: "Inga paket är installerade", text: "Lägg till din vendor-länk under Inställningar, Paket. TorBox spelar upp filerna men hittar dem inte själv.")
+        } else if finder.all.isEmpty {
+            Message(icon: "tray", heading: "Inga källor", text: "Nedan ser du vad varje källa svarade.")
+        } else {
+            Message(icon: "line.3.horizontal.decrease.circle", heading: "Allt är dolt", text: "Dina filter döljer alla \(finder.all.count) träffar.")
         }
     }
 

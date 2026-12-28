@@ -151,8 +151,8 @@ struct DetailView: View {
             Image(systemName: icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(on ? Theme.accent : Theme.paper).frame(height: 22)
             Text(label).font(.caption).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.8)
         }
-        .frame(maxWidth: .infinity, minHeight: 56)
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .frame(maxWidth: .infinity, minHeight: 60)
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     @ViewBuilder private var episodes: some View {

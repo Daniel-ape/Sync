@@ -26,6 +26,8 @@ struct InstalledPackage: Codable, Identifiable, Equatable {
     var enabled: Bool
     var accounts: [PackageAccount]
     var providers: [String] = []
+    /// Optional, so packages saved by older versions still load.
+    var needsAppToken: Bool?
 }
 
 struct VendorEntry: Codable, Identifiable {
@@ -74,7 +76,7 @@ struct AccountInput: Codable {
 
 struct LoadRequest: Codable { var type: String; var text: String; var accounts: [String: AccountInput] }
 struct TextRequest: Codable { var text: String }
-struct LoadResult: Codable { var providers: [String] }
+struct LoadResult: Codable { var providers: [String]; var needsAppToken: Bool? }
 
 struct Source: Codable, Identifiable, Equatable {
     var provider: String
@@ -108,6 +110,9 @@ struct ProviderReport: Codable {
     var sources: [Source]
     var error: String?
 }
+
+/// What one origin answered, shown to the person when sources are missing.
+struct Answer: Identifiable, Equatable { var id: String { name }; var name: String; var count: Int; var error: String? }
 
 struct SearchResult: Codable { var reports: [ProviderReport] }
 

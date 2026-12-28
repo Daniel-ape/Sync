@@ -116,6 +116,15 @@ await test('managed accounts: injected only on allowed domains, usable in templa
   const m = await r.call('classify', { text: JSON.stringify({ id: 'i', name: 'n', version: 1, url: 'https://x', type: 'express', accounts: [{ alias: 'u', branding: { name: 'U' }, auth: { type: 'token' } }] }) });
   assert.equal(m.accounts[0].type, 'token');
 });
+await test('an episode also looks for season packs, one failing does not hide the other', async () => {
+  const code = (bad) => `module.exports.providerPackage={createProviderMetadata:async()=>[{name:'p',season:true}],createProvider:async()=>({searchEpisode:async()=>{${bad ? "throw new Error('x')" : "return [{url:'magnet:?a',name:'E'}]"}},searchSeason:async(s)=>[{url:'magnet:?b'+s.seasonNumber,name:env.app.jwtToken+'S'}]})}`;
+  for (const bad of [false, true]) {
+    const r = runtime(() => '');
+    assert.equal((await r.call('load', { type: 'kosmos', text: code(bad) })).needsAppToken, true);
+    const { reports: [x] } = await r.call('search', episode);
+    assert.equal(x.error, undefined); assert.deepEqual(x.sources.map((s) => s.name), bad ? ['S'] : ['E', 'S']);
+  }
+});
 await test('clear errors for old or wrong files', async () => {
   const r = runtime(() => '');
   await assert.rejects(r.call('classify', { text: '<html>hej' }), /varken/);

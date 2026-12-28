@@ -200,7 +200,7 @@ private struct VLCPlayerScreen: View {
             if model.phase == .loading { ProgressView().controlSize(.large).tint(.white) }
             if controls { overlay.transition(.opacity) }
             if nearEnd {
-                Button { leave(.next) } label: { Label("Nästa avsnitt", systemImage: "forward.end.fill").font(.headline).padding(.horizontal, 18).frame(minHeight: 48).foregroundStyle(Theme.ink).background(Theme.paper, in: Capsule()) }
+                Button { leave(.next) } label: { Label("Nästa avsnitt", systemImage: "forward.end.fill").font(.headline).padding(.horizontal, 18).frame(minHeight: 48).liquidGlass(in: Capsule(), tint: Theme.accent) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(.trailing, 24).padding(.bottom, controls ? 110 : 28)
             }
@@ -306,7 +306,7 @@ private struct VLCPlayerScreen: View {
                     if next != nil { button("forward.end.fill", "Nästa avsnitt") { leave(.next) } }
                 }
                 Spacer()
-                HStack(spacing: 56) {
+                HStack(spacing: 40) {
                     button("gobackward.\(app.preferences.skip)", "Bakåt \(app.preferences.skip) sekunder", 30) { model.seek(model.time - skip); showControls() }
                     button(model.phase == .playing ? "pause.fill" : "play.fill", model.phase == .playing ? "Pausa" : "Spela", 44) { model.toggle(); showControls() }
                     button("goforward.\(app.preferences.skip)", "Framåt \(app.preferences.skip) sekunder", 30) { model.seek(model.time + skip); showControls() }
@@ -327,7 +327,7 @@ private struct VLCPlayerScreen: View {
     }
 
     private func button(_ icon: String, _ label: String, _ size: CGFloat = 20, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).font(.system(size: size, weight: .semibold)).frame(minWidth: 48, minHeight: 48).contentShape(Rectangle()) }.accessibilityLabel(label)
+        Button(action: action) { Image(systemName: icon).font(.system(size: size, weight: .semibold)).frame(width: size + 28, height: size + 28).liquidGlass(in: Circle()) }.buttonStyle(.plain).accessibilityLabel(label)
     }
 
     private func clock(_ seconds: Double) -> String {

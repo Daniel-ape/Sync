@@ -46,6 +46,21 @@ final class PackageStore: ObservableObject {
         }
     }
 
+    /// Installs everything a vendor lists. Returns the names that worked and the reasons for the rest.
+    func addAll(_ entries: [VendorEntry]) async -> (done: [String], failed: [String]) {
+        var done: [String] = [], failed: [String] = []
+        for entry in entries {
+            do {
+                if case .installed(let name) = try await add(link: entry.manifest) { done.append(name) }
+            } catch {
+                let name = entry.description.isEmpty ? entry.manifest : entry.description
+                failed.append("\(name): \(error.localizedDescription)")
+                add(log: "error", "\(name): \(error.localizedDescription)")
+            }
+        }
+        return (done, failed)
+    }
+
     private func classify(_ text: String) async throws -> Classified {
         let runtime = try makeRuntime(id: "classify", name: "Import")
         defer { runtime.close() }
@@ -68,6 +83,7 @@ final class PackageStore: ObservableObject {
             loaded[package.id] = Loaded(runtime: runtime, providers: result.providers)
             var saved = package
             saved.providers = result.providers
+            saved.needsAppToken = result.needsAppToken
             try save(saved, text: text)
             add(log: "info", "\(package.name): \(result.providers.count) källor (\(result.providers.joined(separator: ", ")))")
         } catch {
@@ -167,7 +183,14 @@ final class PackageStore: ObservableObject {
                     add(log: "info", "\(r.provider): \(r.sources.count) länkar på \(r.ms) ms" + (r.dropped > 0 ? " (\(r.dropped) ogiltiga eller dubbletter)" : ""))
                 }
             }
-            return result.reports
+            var reports = result.reports
+            if reports.isEmpty { reports = [ProviderReport(provider: package.name, ms: 0, dropped: 0, sources: [], error: "Stöder inte \(request.type == "movie" ? "filmer" : "serier")")] }
+            if package.needsAppToken == true, reports.allSatisfy({ $0.sources.isEmpty }) {
+                let text = "Paketet \(package.name) använder Synclers egen inloggningsnyckel, som Spola inte har"
+                add(log: "error", text)
+                reports = [ProviderReport(provider: package.name, ms: 0, dropped: 0, sources: [], error: text)]
+            }
+            return reports
         } catch {
             add(log: "error", "\(package.name): \(error.localizedDescription)")
             return [ProviderReport(provider: package.name, ms: 0, dropped: 0, sources: [], error: error.localizedDescription)]

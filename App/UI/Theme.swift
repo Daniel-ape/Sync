@@ -194,8 +194,19 @@ struct MainButton: ButtonStyle {
             .font(.headline)
             .frame(maxWidth: .infinity, minHeight: 50)
             .foregroundStyle(Theme.paper)
-            .background(filled ? Theme.accent : Theme.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .opacity(configuration.isPressed ? 0.7 : 1)
+            .liquidGlass(in: Capsule(), tint: filled ? Theme.accent : nil)
+            .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+extension View {
+    /// Apple's Liquid Glass on iOS 26 and later, a blurred surface on older versions.
+    @ViewBuilder func liquidGlass<S: Shape>(in shape: S, tint: Color? = nil) -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular.tint(tint).interactive(), in: shape)
+        } else {
+            background(.ultraThinMaterial, in: shape).background(tint ?? .clear, in: shape)
+        }
     }
 }
 

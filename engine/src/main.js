@@ -29,14 +29,19 @@ const api = {
   async load({ type, text, accounts }) {
     providers = type === 'express' ? loadExpress(JSON.parse(text), accounts) : await withTimeout(loadKosmos(text), PROVIDER_TIMEOUT, 'Paketet');
     if (!providers.length) throw new Error('paketet innehåller inga aktiva källor');
-    return { providers: providers.map((p) => p.name) };
+    return { providers: providers.map((p) => p.name), needsAppToken: type === 'kosmos' && /jwtToken/.test(text) };
   },
   async search(q) {
-    const active = providers.filter((p) => p.supports(q.type));
+    // A whole season is also a source for one episode. The right file is picked later.
+    const kinds = q.type === 'episode' ? ['episode', 'season'] : [q.type];
+    const active = providers.filter((p) => kinds.some((k) => p.supports(k)));
     return { reports: await Promise.all(active.map(async (p) => {
       const start = Date.now();
       try {
-        const raw = await withTimeout(Promise.resolve(p.search(q)), PROVIDER_TIMEOUT, p.name);
+        const tries = await Promise.allSettled(kinds.filter((k) => p.supports(k)).map((type) => withTimeout(Promise.resolve().then(() => p.search({ ...q, type })), PROVIDER_TIMEOUT, p.name)));
+        const failed = tries.filter((t) => t.status === 'rejected');
+        if (failed.length === tries.length) throw failed[0].reason;
+        const raw = tries.flatMap((t) => (t.status === 'fulfilled' ? t.value : []));
         const seen = new Set();
         const sources = raw.map((s) => normalize(s, p.name)).filter((s) => s && !seen.has(s.url) && seen.add(s.url));
         return { provider: p.name, ms: Date.now() - start, dropped: raw.length - sources.length, sources };
