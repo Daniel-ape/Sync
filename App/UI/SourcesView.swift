@@ -46,6 +46,11 @@ private struct SourceList: View {
         return Target(title: full, episode: n)
     }
 
+    private var previous: Target? {
+        guard let full, let e = target.episode, let p = full.episode(before: e) else { return nil }
+        return Target(title: full, episode: p)
+    }
+
     var body: some View {
         ZStack {
             Theme.ink.ignoresSafeArea()
@@ -59,11 +64,12 @@ private struct SourceList: View {
         }
         .onDisappear { if playing == nil { work?.cancel() } }
         .fullScreenCover(item: $playing) { item in
-            PlayerScreen(stream: item.stream, native: item.native, target: target, full: full ?? target.title, next: next) { result in
+            PlayerScreen(stream: item.stream, native: item.native, target: target, full: full ?? target.title, next: next, previous: previous) { result in
                 playing = nil
                 switch result {
                 case .closed: if auto { dismiss() }
                 case .next: if let next { playNext(next) }
+                case .previous: if let previous { playNext(previous) }
                 case .failed(let text):
                     auto = false
                     error = text

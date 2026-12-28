@@ -2,7 +2,7 @@ import AVKit
 import SwiftUI
 import VLCKitSPM
 
-enum PlayerResult { case closed, next, failed(String) }
+enum PlayerResult { case closed, next, previous, failed(String) }
 
 struct PlayerScreen: View {
     @EnvironmentObject private var app: AppModel
@@ -11,12 +11,13 @@ struct PlayerScreen: View {
     let target: Target
     let full: Title
     let next: Target?
+    var previous: Target? = nil
     let finish: (PlayerResult) -> Void
 
     var body: some View {
         Group {
             if native { NativePlayerScreen(stream: stream, target: target, full: full, finish: finish) }
-            else { VLCPlayerScreen(stream: stream, target: target, full: full, next: next, subtitleSize: app.preferences.subtitleSize, finish: finish) }
+            else { VLCPlayerScreen(stream: stream, target: target, full: full, next: next, previous: previous, subtitleSize: app.preferences.subtitleSize, finish: finish) }
         }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
@@ -168,11 +169,12 @@ private struct VLCPlayerScreen: View {
     let target: Target
     let full: Title
     let next: Target?
+    let previous: Target?
     let finish: (PlayerResult) -> Void
 
     @State private var controls = true
     @State private var scrub: Double?
-    @State private var tracks = false
+    @State private var panel: PlayerPanel?
     @State private var found: [Subtitle] = []
     @State private var hide: Task<Void, Never>?
     @State private var saved = 0.0
@@ -180,12 +182,13 @@ private struct VLCPlayerScreen: View {
     @State private var speed = 1.0
     @State private var prepared = false
 
-    init(stream: Stream, target: Target, full: Title, next: Target?, subtitleSize: Int, finish: @escaping (PlayerResult) -> Void) {
+    init(stream: Stream, target: Target, full: Title, next: Target?, previous: Target?, subtitleSize: Int, finish: @escaping (PlayerResult) -> Void) {
         _model = StateObject(wrappedValue: VLCModel(subtitleSize: subtitleSize))
         self.stream = stream
         self.target = target
         self.full = full
         self.next = next
+        self.previous = previous
         self.finish = finish
     }
     private var skip: Double { Double(app.preferences.skip) }
@@ -202,7 +205,7 @@ private struct VLCPlayerScreen: View {
             if nearEnd {
                 Button { leave(.next) } label: { Label("Nästa avsnitt", systemImage: "forward.end.fill").font(.headline).padding(.horizontal, 18).frame(minHeight: 48).liquidGlass(in: Capsule(), tint: Theme.accent) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                    .padding(.trailing, 24).padding(.bottom, controls ? 110 : 28)
+                    .padding(.trailing, 24).padding(.bottom, controls ? 190 : 28)
             }
         }
         .foregroundStyle(.white)
@@ -224,7 +227,7 @@ private struct VLCPlayerScreen: View {
         }
         .onChange(of: model.time) { now in if abs(now - saved) > 15 { save() } }
         .onChange(of: scene) { phase in if phase == .background { save(); if model.player.isPlaying { model.player.pause() } } }
-        .sheet(isPresented: $tracks) { TrackSheet(model: model, found: found, speed: $speed) }
+        .sheet(item: $panel) { TrackSheet(model: model, panel: $0, found: found, speed: $speed) }
     }
 
     /// Once the picture is running: chosen speed, sound and subtitles.
@@ -294,36 +297,61 @@ private struct VLCPlayerScreen: View {
                 LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom).frame(height: 160)
             }
             .ignoresSafeArea().allowsHitTesting(false)
-            VStack {
+            VStack(spacing: 0) {
                 HStack(spacing: 14) {
-                    button("xmark", "Stäng") { leave(.closed) }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(target.title.name).font(.headline).lineLimit(1)
-                        if target.episode != nil { Text(target.label).font(.caption).opacity(0.8).lineLimit(1) }
+                    button("chevron.left", "Stäng") { leave(.closed) }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(target.episode == nil ? target.title.name : "\(target.title.name) · \(target.label)").font(.headline).lineLimit(1)
+                        Text(stream.name).font(.caption).opacity(0.7).lineLimit(1).truncationMode(.middle)
                     }
-                    Spacer()
-                    button("captions.bubble", "Ljud och undertexter") { model.readTracks(); tracks = true }
-                    if next != nil { button("forward.end.fill", "Nästa avsnitt") { leave(.next) } }
+                    Spacer(minLength: 12)
+                    button("captions.bubble", "Undertexter") { open(.subtitles) }
+                    button("waveform", "Ljud") { open(.audio) }
+                    button("gearshape", "Inställningar") { open(.settings) }
                 }
                 Spacer()
-                HStack(spacing: 40) {
-                    button("gobackward.\(app.preferences.skip)", "Bakåt \(app.preferences.skip) sekunder", 30) { model.seek(model.time - skip); showControls() }
-                    button(model.phase == .playing ? "pause.fill" : "play.fill", model.phase == .playing ? "Pausa" : "Spela", 44) { model.toggle(); showControls() }
-                    button("goforward.\(app.preferences.skip)", "Framåt \(app.preferences.skip) sekunder", 30) { model.seek(model.time + skip); showControls() }
-                }
-                Spacer()
-                HStack(spacing: 12) {
-                    Text(clock(scrub ?? model.time))
-                    Slider(value: Binding(get: { min(scrub ?? model.time, max(model.duration, 1)) }, set: { scrub = $0 }), in: 0...max(model.duration, 1)) { editing in
-                        if !editing, let goal = scrub { model.seek(goal); scrub = nil; showControls() }
+                VStack(spacing: 6) {
+                    HStack(spacing: 14) {
+                        Text(clock(scrub ?? model.time))
+                        Slider(value: Binding(get: { min(scrub ?? model.time, max(model.duration, 1)) }, set: { scrub = $0 }), in: 0...max(model.duration, 1)) { editing in
+                            if !editing, let goal = scrub { model.seek(goal); scrub = nil; showControls() }
+                        }
+                        .tint(Theme.accent).accessibilityLabel("Position")
+                        Text(clock(model.duration))
                     }
-                    .tint(Theme.accent).accessibilityLabel("Position")
-                    Text("-" + clock(max(model.duration - (scrub ?? model.time), 0)))
+                    .font(.footnote.monospacedDigit().weight(.medium))
+                    HStack(spacing: 0) {
+                        control("backward.end.fill", "Förra avsnittet", previous != nil) { leave(.previous) }
+                        control("gobackward.\(app.preferences.skip)", "Bakåt \(app.preferences.skip) sekunder") { model.seek(model.time - skip); showControls() }
+                        Button { model.toggle(); showControls() } label: {
+                            Image(systemName: model.phase == .playing ? "pause.fill" : "play.fill").font(.title2.weight(.bold))
+                                .frame(maxWidth: 150, minHeight: 54).frame(maxWidth: .infinity)
+                                .background { Capsule().fill(Theme.accent).frame(maxWidth: 150) }
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityLabel(model.phase == .playing ? "Pausa" : "Spela")
+                        control("goforward.\(app.preferences.skip)", "Framåt \(app.preferences.skip) sekunder") { model.seek(model.time + skip); showControls() }
+                        control("forward.end.fill", "Nästa avsnitt", next != nil) { leave(.next) }
+                    }
                 }
-                .font(.footnote.monospacedDigit())
+                .padding(.horizontal, 22).padding(.top, 12).padding(.bottom, 14)
+                .liquidGlass(in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+                .frame(maxWidth: 900)
             }
             .padding(.horizontal, 20).padding(.vertical, 14)
         }
+    }
+
+    private func open(_ choice: PlayerPanel) {
+        model.readTracks()
+        panel = choice
+    }
+
+    private func control(_ icon: String, _ label: String, _ on: Bool = true, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.title3.weight(.semibold)).opacity(on ? 1 : 0.3).frame(maxWidth: .infinity, minHeight: 54).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(!on).accessibilityLabel(label)
     }
 
     private func button(_ icon: String, _ label: String, _ size: CGFloat = 20, _ action: @escaping () -> Void) -> some View {
@@ -336,9 +364,16 @@ private struct VLCPlayerScreen: View {
     }
 }
 
+private enum PlayerPanel: String, Identifiable {
+    case subtitles, audio, settings
+    var id: String { rawValue }
+    var name: String { ["subtitles": "Undertexter", "audio": "Ljud", "settings": "Inställningar"][rawValue]! }
+}
+
 private struct TrackSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var model: VLCModel
+    let panel: PlayerPanel
     let found: [Subtitle]
     @Binding var speed: Double
     @State private var loading: String?
@@ -348,36 +383,41 @@ private struct TrackSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Ljud") { ForEach(model.audio) { t in row(t.name, model.audioID == t.id) { model.pickAudio(t.id) } } }
-                Section("Undertexter i filen") {
-                    row("Av", model.subtitleID < 0) { model.pickSubtitle(-1) }
-                    ForEach(model.subtitles) { t in row(t.name, model.subtitleID == t.id) { model.pickSubtitle(t.id) } }
-                }
-                Section("Hastighet") {
-                    Picker("Hastighet", selection: $speed) { ForEach(PlaybackSpeed.all, id: \.self) { Text(PlaybackSpeed.label($0)).tag($0) } }
-                }
-                Section("Synk") {
-                    Stepper(String(format: "Fördröjning %+.1f s", shift), onIncrement: { change(0.5) }, onDecrement: { change(-0.5) })
-                }
-                Section("Hämta undertexter") {
-                    if let error { Text(error).foregroundStyle(Theme.accent) }
-                    if found.isEmpty { Text("Inga hittades").foregroundStyle(Theme.dim) }
-                    ForEach(found.prefix(80)) { s in
-                        Button { download(s) } label: {
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text(Locale(identifier: "sv").localizedString(forLanguageCode: s.lang)?.capitalized ?? s.lang)
-                                    Text(s.name).font(.caption).foregroundStyle(Theme.dim).lineLimit(1)
+                switch panel {
+                case .audio:
+                    Section { ForEach(model.audio) { t in row(t.name, model.audioID == t.id) { model.pickAudio(t.id) } } }
+                case .settings:
+                    Section("Hastighet") {
+                        ForEach(PlaybackSpeed.all, id: \.self) { s in row(PlaybackSpeed.label(s), speed == s) { speed = s } }
+                    }
+                case .subtitles:
+                    Section("I filen") {
+                        row("Av", model.subtitleID < 0) { model.pickSubtitle(-1) }
+                        ForEach(model.subtitles) { t in row(t.name, model.subtitleID == t.id) { model.pickSubtitle(t.id) } }
+                    }
+                    Section("Synk") {
+                        Stepper(String(format: "Fördröjning %+.1f s", shift), onIncrement: { change(0.5) }, onDecrement: { change(-0.5) })
+                    }
+                    Section("Hämta") {
+                        if let error { Text(error).foregroundStyle(Theme.accent) }
+                        if found.isEmpty { Text("Inga hittades").foregroundStyle(Theme.dim) }
+                        ForEach(found.prefix(80)) { s in
+                            Button { download(s) } label: {
+                                HStack {
+                                    VStack(alignment: .leading) {
+                                        Text(Locale(identifier: "sv").localizedString(forLanguageCode: s.lang)?.capitalized ?? s.lang)
+                                        Text(s.name).font(.caption).foregroundStyle(Theme.dim).lineLimit(1)
+                                    }
+                                    Spacer()
+                                    if loading == s.id { ProgressView() }
                                 }
-                                Spacer()
-                                if loading == s.id { ProgressView() }
                             }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
-            .navigationTitle("Ljud och undertexter")
+            .navigationTitle(panel.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Klar") { dismiss() } } }
         }
