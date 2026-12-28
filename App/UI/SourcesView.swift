@@ -1,0 +1,279 @@
+import SwiftUI
+
+/// Finds sources for one film or episode, plays the best one or lets the person choose.
+struct SourcesView: View {
+    @EnvironmentObject private var app: AppModel
+    @State var target: Target
+    @State var auto: Bool
+    var body: some View {
+        // A new episode starts over with a fresh search.
+        SourceList(target: target, auto: $auto) { next in
+            auto = true
+            target = next
+        }
+        .id(target.id)
+    }
+}
+
+struct Playing: Identifiable {
+    var stream: Stream
+    var native: Bool
+    var id: String { stream.url }
+}
+
+private struct SourceList: View {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @StateObject private var finder = SourceFinder()
+    let target: Target
+    @Binding var auto: Bool
+    let playNext: (Target) -> Void
+
+    @State private var full: Title?
+    @State private var quality = 0
+    @State private var showAll = false
+    @State private var opening: String?
+    @State private var step = "Letar efter källor"
+    @State private var error: String?
+    @State private var playing: Playing?
+    @State private var work: Task<Void, Never>?
+
+    private var shown: [Source] {
+        let list = showAll ? finder.all.sorted { ($0.size ?? 0) > ($1.size ?? 0) } : Ranking.order(finder.all, app.preferences)
+        return quality == 0 ? list : list.filter { $0.release.height == quality }
+    }
+    private var next: Target? {
+        guard let full, let e = target.episode, let n = full.episode(after: e) else { return nil }
+        return Target(title: full, episode: n)
+    }
+
+    var body: some View {
+        ZStack {
+            Theme.ink.ignoresSafeArea()
+            if auto { autoScreen } else { listScreen }
+        }
+        .task {
+            full = target.title.episodes.isEmpty && target.title.kind == .series ? try? await app.fullTitle(target.title) : target.title
+            async let search: Void = finder.search(target, app)
+            if auto { await playBest() }
+            await search
+        }
+        .onDisappear { if playing == nil { work?.cancel() } }
+        .fullScreenCover(item: $playing) { item in
+            PlayerScreen(stream: item.stream, native: item.native, target: target, full: full ?? target.title, next: next) { result in
+                playing = nil
+                switch result {
+                case .closed: if auto { dismiss() }
+                case .next: if let next { playNext(next) }
+                case .failed(let text):
+                    auto = false
+                    error = text
+                }
+            }
+        }
+    }
+
+    // MARK: Automatic
+
+    private var autoScreen: some View {
+        ZStack {
+            Picture(address: target.title.background).ignoresSafeArea().opacity(0.35)
+            VStack(spacing: 18) {
+                Spacer()
+                TitleArt(title: target.title, size: 36).frame(maxWidth: 280, maxHeight: 120)
+                if target.episode != nil { Text(target.label).font(.headline).foregroundStyle(Theme.paper).multilineTextAlignment(.center) }
+                ProgressView().padding(.top, 8)
+                Text(step).font(.subheadline).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
+                Text("\(finder.all.count) hittade").font(.footnote.monospacedDigit()).foregroundStyle(Theme.dim)
+                Spacer()
+                Button("Välj källa själv") { auto = false }.buttonStyle(MainButton(filled: false))
+                Button("Avbryt") { dismiss() }.frame(minHeight: 44).foregroundStyle(Theme.dim)
+            }
+            .padding(24)
+            .frame(maxWidth: 480)
+        }
+    }
+
+    private func playBest() async {
+        let started = Date()
+        // Wait until something good is ready, or the search is over.
+        while Date().timeIntervalSince(started) < 25 {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            if Task.isCancelled || !auto { return }
+            if !finder.running && Date().timeIntervalSince(started) > 0.8 { break }
+            let good = Ranking.order(finder.all, app.preferences).first.map { ($0.kind != "magnet" || !$0.cachedOn.isEmpty) && $0.release.height >= min(1080, app.preferences.maxHeight) } ?? false
+            if good && Date().timeIntervalSince(started) > 4 { break }
+        }
+        var last = "Inga källor hittades. Lägg till paket under Inställningar, eller sök igen senare."
+        for source in Ranking.order(finder.all, app.preferences).prefix(6) {
+            if Task.isCancelled || !auto { return }
+            step = "Provar \(source.release.label) från \(source.provider)"
+            do {
+                let stream = try await app.open(source, target)
+                if Task.isCancelled || !auto { return }
+                start(stream, native: false)
+                return
+            } catch { last = error.localizedDescription }
+        }
+        guard !Task.isCancelled else { return }
+        auto = false
+        error = last
+    }
+
+    // MARK: Choosing
+
+    private var listScreen: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack(spacing: 8) {
+                        ForEach([0, 2160, 1080, 720], id: \.self) { q in
+                            let count = q == 0 ? finder.all.count : finder.all.filter { $0.release.height == q }.count
+                            Button { quality = q } label: {
+                                VStack(spacing: 1) {
+                                    Text(q == 0 ? "Alla" : q == 2160 ? "4K" : "\(q)p").font(.subheadline.weight(.semibold))
+                                    Text("\(count)").font(.caption2.monospacedDigit())
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 46)
+                                .foregroundStyle(quality == q ? Theme.ink : Theme.paper)
+                                .background(quality == q ? Theme.paper : Theme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(quality == q ? .isSelected : [])
+                        }
+                    }
+                    if let error { Label(error, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(Theme.accent) }
+                }
+                .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+
+                Section {
+                    ForEach(shown) { source in
+                        Button { open(source, native: false) } label: { SourceRow(source: source, busy: opening == source.id) }
+                            .buttonStyle(.plain)
+                            .contextMenu { menu(source) }
+                    }
+                }
+                .listRowBackground(Theme.ink).listRowSeparatorTint(Theme.line).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+
+                Section {
+                    if finder.running { HStack { ProgressView(); Text("Söker…").foregroundStyle(Theme.dim) } }
+                    else if shown.isEmpty {
+                        Message(icon: "tray", heading: "Inga källor", text: finder.all.isEmpty ? "Inget paket hittade något. Under Inställningar kan du lägga till fler paket och läsa loggen." : "Alla träffar döljs av dina filter.")
+                    }
+                    let hidden = finder.all.count - Ranking.visible(finder.all, app.preferences).count
+                    if hidden > 0 || showAll { Button(showAll ? "Använd mina filter" : "Visa \(hidden) dolda") { showAll.toggle() } }
+                    if finder.problems > 0 { Text("\(finder.problems) av \(finder.origins) källor svarade inte. Se loggen under Inställningar.").font(.footnote).foregroundStyle(Theme.dim) }
+                }
+                .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Theme.ink)
+            .navigationTitle(target.episode.map { "\(target.title.name) \($0.code)" } ?? target.title.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Stäng") { work?.cancel(); dismiss() } } }
+        }
+    }
+
+    @ViewBuilder private func menu(_ source: Source) -> some View {
+        Button { open(source, native: false) } label: { Label("Spela", systemImage: "play") }
+        Button { open(source, native: true) } label: { Label("Spela med AirPlay (MP4)", systemImage: "airplayvideo") }
+        ForEach(ExternalPlayer.allCases) { p in
+            Button { open(source, native: false, external: p) } label: { Label("Öppna i \(p.name)", systemImage: "arrow.up.forward.app") }
+        }
+        if source.kind == "magnet" {
+            ForEach(app.services) { s in
+                Button { cloud(source, s) } label: { Label("Lägg i \(s.name)", systemImage: "icloud.and.arrow.down") }
+            }
+        }
+        Button { UIPasteboard.general.string = source.url } label: { Label("Kopiera länken", systemImage: "doc.on.doc") }
+    }
+
+    private func open(_ source: Source, native: Bool, external: ExternalPlayer? = nil) {
+        work?.cancel()
+        opening = source.id
+        error = nil
+        work = Task {
+            do {
+                let stream = try await app.open(source, target)
+                guard !Task.isCancelled else { return }
+                opening = nil
+                start(stream, native: native, external: external)
+            } catch {
+                guard !Task.isCancelled else { return }
+                opening = nil
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
+    private func start(_ stream: Stream, native: Bool, external: ExternalPlayer? = nil) {
+        guard let player = external ?? (native ? nil : ExternalPlayer(rawValue: app.preferences.externalPlayer)) else {
+            playing = Playing(stream: stream, native: native)
+            return
+        }
+        auto = false
+        if let url = player.link(stream.url) {
+            openURL(url) { ok in if !ok { error = "\(player.name) verkar inte vara installerad." } }
+        }
+    }
+
+    private func cloud(_ source: Source, _ service: Service) {
+        guard let client = app.debrid(service) else { return }
+        Task {
+            do {
+                try await client.addToCloud(source)
+                app.notice = "Tillagd i \(service.name). Försök spela när den är klar."
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
+enum ExternalPlayer: String, CaseIterable, Identifiable {
+    case infuse, vlc, outplayer
+    var id: String { rawValue }
+    var name: String { ["infuse": "Infuse", "vlc": "VLC", "outplayer": "Outplayer"][rawValue]! }
+    func link(_ address: String) -> URL? {
+        switch self {
+        case .infuse: return URL(string: "infuse://x-callback-url/play?url=" + HTTP.encode(address))
+        case .vlc: return URL(string: "vlc-x-callback://x-callback-url/stream?url=" + HTTP.encode(address))
+        case .outplayer: return URL(string: "outplayer://" + address)
+        }
+    }
+}
+
+struct SourceRow: View {
+    let source: Source
+    var busy = false
+    var body: some View {
+        let r = source.release
+        HStack(spacing: 12) {
+            VStack(spacing: 4) {
+                Text(r.label).font(Theme.display(20)).foregroundStyle(r.height >= 1080 ? Theme.quality(r.height) : Theme.dim)
+                if source.kind != "magnet" || !source.cachedOn.isEmpty {
+                    Label(source.cachedOn.isEmpty ? "" : source.cachedOn.map(\.short).joined(separator: " "), systemImage: "bolt.fill")
+                        .labelStyle(.titleAndIcon).font(.caption2.bold()).foregroundStyle(Theme.ready).accessibilityLabel("Klar att spela")
+                }
+            }
+            .frame(width: 58)
+            RoundedRectangle(cornerRadius: 2).fill(Theme.quality(r.height)).frame(width: 3)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(source.name).font(.subheadline).foregroundStyle(Theme.paper).lineLimit(2)
+                if !r.tags.isEmpty { Text(r.tags.joined(separator: " · ")).font(.caption.weight(.semibold)).foregroundStyle(Theme.gold) }
+                Text(facts).font(.caption.monospacedDigit()).foregroundStyle(Theme.dim).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if busy { ProgressView() }
+        }
+        .padding(.vertical, 12)
+        .contentShape(Rectangle())
+    }
+    private var facts: String {
+        var parts: [String] = []
+        if let size = source.size { parts.append(String(format: "%.1f GB", size / 1_073_741_824)) }
+        if let n = source.seeders, source.kind == "magnet" { parts.append("\(n) seeders") }
+        parts.append(source.provider)
+        return parts.joined(separator: "  ")
+    }
+}

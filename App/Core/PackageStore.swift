@@ -1,0 +1,202 @@
+import Combine
+import Foundation
+
+@MainActor
+final class PackageStore: ObservableObject {
+    @Published private(set) var packages: [InstalledPackage] = []
+    @Published private(set) var log: [LogLine] = []
+
+    private struct Loaded { var runtime: PackageRuntime; var providers: [String] }
+    private var loaded: [String: Loaded] = [:]
+    private let folder: URL
+    private let listKey = "installed-packages"
+
+    init() {
+        folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Packages")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if let data = UserDefaults.standard.data(forKey: listKey),
+           let saved = try? JSONDecoder().decode([InstalledPackage].self, from: data) {
+            packages = saved
+        }
+    }
+
+    // MARK: Installing
+
+    enum AddResult { case installed(String); case vendor(String, [VendorEntry]) }
+
+    func add(link: String) async throws -> AddResult {
+        var address = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !address.contains("://") { address = "https://" + address }
+        let text = try await download(address)
+        let info = try await classify(text)
+        switch info.kind {
+        case "vendor":
+            return .vendor(info.name ?? "Vendor", info.packages ?? [])
+        case "manifest":
+            guard let url = info.url, let type = info.type else { throw EngineError("Manifestet saknar adress till paketet") }
+            let content = try await download(url)
+            try await install(InstalledPackage(id: info.id ?? address, name: info.name ?? address, type: type, version: info.version ?? 0,
+                                               source: address, enabled: true, accounts: info.accounts ?? []), text: content)
+            return .installed(info.name ?? address)
+        default:
+            let name = info.name ?? URL(string: address)?.lastPathComponent ?? address
+            try await install(InstalledPackage(id: address, name: name, type: info.kind, version: 0,
+                                               source: address, enabled: true, accounts: []), text: text)
+            return .installed(name)
+        }
+    }
+
+    private func classify(_ text: String) async throws -> Classified {
+        let runtime = try makeRuntime(id: "classify", name: "Import")
+        defer { runtime.close() }
+        return try await runtime.call("classify", TextRequest(text: text), as: Classified.self)
+    }
+
+    private func download(_ address: String) async throws -> String {
+        guard let url = Web.url(address) else { throw EngineError("Länken är inte en webbadress") }
+        let (data, response) = try await URLSession.shared.data(for: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25))
+        if let code = (response as? HTTPURLResponse)?.statusCode, !(200..<300).contains(code) { throw EngineError("Servern svarade med fel \(code)") }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// A package is saved only after it has loaded without errors.
+    private func install(_ package: InstalledPackage, text: String) async throws {
+        let runtime = try makeRuntime(id: package.id, name: package.name)
+        do {
+            let result = try await runtime.call("load", LoadRequest(type: package.type, text: text, accounts: credentials(package)), as: LoadResult.self)
+            loaded.removeValue(forKey: package.id)?.runtime.close()
+            loaded[package.id] = Loaded(runtime: runtime, providers: result.providers)
+            var saved = package
+            saved.providers = result.providers
+            try save(saved, text: text)
+            add(log: "info", "\(package.name): \(result.providers.count) källor (\(result.providers.joined(separator: ", ")))")
+        } catch {
+            runtime.close()
+            throw error
+        }
+    }
+
+    private func file(_ id: String) -> URL {
+        let name = Data(id.utf8).base64EncodedString().replacingOccurrences(of: "/", with: "_")
+        return folder.appendingPathComponent(String(name.suffix(180)))
+    }
+
+    private func save(_ package: InstalledPackage, text: String) throws {
+        try text.write(to: file(package.id), atomically: true, encoding: .utf8)
+        if let index = packages.firstIndex(where: { $0.id == package.id }) { packages[index] = package } else { packages.append(package) }
+        persist()
+    }
+
+    private func persist() {
+        if let data = try? JSONEncoder().encode(packages) { UserDefaults.standard.set(data, forKey: listKey) }
+    }
+
+    // MARK: Accounts a package asks for. Kept per package, so one package never sees another's.
+
+    private func secretName(_ package: InstalledPackage, _ account: PackageAccount) -> String { "package.\(package.id).\(account.alias)" }
+
+    func secret(_ package: InstalledPackage, _ account: PackageAccount) -> AccountSecret? {
+        Secrets.read(secretName(package, account)).flatMap { try? JSONDecoder().decode(AccountSecret.self, from: Data($0.utf8)) }
+    }
+
+    func setSecret(_ package: InstalledPackage, _ account: PackageAccount, _ secret: AccountSecret?) {
+        let text = secret.flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) }
+        Secrets.write(secretName(package, account), text)
+        loaded.removeValue(forKey: package.id)?.runtime.close()
+    }
+
+    private func credentials(_ package: InstalledPackage) -> [String: AccountInput] {
+        var all: [String: AccountInput] = [:]
+        for account in package.accounts {
+            guard let s = secret(package, account) else { continue }
+            all[account.alias] = AccountInput(token: s.token, username: s.username, password: s.password, allowedDomains: account.allowedDomains, inject: account.inject)
+        }
+        return all
+    }
+
+    /// Fetches every package again and installs newer versions. Returns how many changed.
+    func updateAll() async -> Int {
+        var changed = 0
+        for package in packages where package.source.hasPrefix("http") {
+            let before = package.version
+            do {
+                let on = package.enabled
+                if case .installed = try await add(link: package.source), let now = packages.first(where: { $0.id == package.id }) {
+                    setEnabled(now, on)
+                    if now.version != before { changed += 1 }
+                }
+            } catch { add(log: "warn", "\(package.name) kunde inte uppdateras: \(error.localizedDescription)") }
+        }
+        return changed
+    }
+
+    func setEnabled(_ package: InstalledPackage, _ on: Bool) {
+        guard let index = packages.firstIndex(where: { $0.id == package.id }) else { return }
+        packages[index].enabled = on
+        persist()
+    }
+
+    func remove(_ package: InstalledPackage) {
+        for account in package.accounts { Secrets.write(secretName(package, account), nil) }
+        packages.removeAll { $0.id == package.id }
+        loaded.removeValue(forKey: package.id)?.runtime.close()
+        try? FileManager.default.removeItem(at: file(package.id))
+        UserDefaults.standard.removeObject(forKey: "package-storage." + package.id)
+        persist()
+    }
+
+    // MARK: Searching
+
+    /// Searches every active package at once and hands over results as they arrive.
+    func search(_ request: SearchRequest, found: ([ProviderReport]) -> Void) async {
+        await withTaskGroup(of: [ProviderReport].self) { group in
+            for package in packages where package.enabled { group.addTask { await self.run(package, request) } }
+            for await reports in group { found(reports) }
+        }
+    }
+
+    private func run(_ package: InstalledPackage, _ request: SearchRequest) async -> [ProviderReport] {
+        do {
+            let runtime = try await readyRuntime(for: package)
+            let result = try await runtime.call("search", request, as: SearchResult.self)
+            if result.reports.isEmpty { add(log: "warn", "\(package.name): stöder inte den här typen av sökning") }
+            for r in result.reports {
+                if let error = r.error {
+                    add(log: "error", "\(r.provider): \(error)")
+                } else {
+                    add(log: "info", "\(r.provider): \(r.sources.count) länkar på \(r.ms) ms" + (r.dropped > 0 ? " (\(r.dropped) ogiltiga eller dubbletter)" : ""))
+                }
+            }
+            return result.reports
+        } catch {
+            add(log: "error", "\(package.name): \(error.localizedDescription)")
+            return [ProviderReport(provider: package.name, ms: 0, dropped: 0, sources: [], error: error.localizedDescription)]
+        }
+    }
+
+    private func readyRuntime(for package: InstalledPackage) async throws -> PackageRuntime {
+        if let ready = loaded[package.id] { return ready.runtime }
+        let text = try String(contentsOf: file(package.id), encoding: .utf8)
+        let runtime = try makeRuntime(id: package.id, name: package.name)
+        let result = try await runtime.call("load", LoadRequest(type: package.type, text: text, accounts: credentials(package)), as: LoadResult.self)
+        loaded[package.id] = Loaded(runtime: runtime, providers: result.providers)
+        return runtime
+    }
+
+    private func makeRuntime(id: String, name: String) throws -> PackageRuntime {
+        try PackageRuntime(packageID: id) { [weak self] level, text in
+            Task { @MainActor [weak self] in self?.add(log: level, "\(name): \(text)") }
+        }
+    }
+
+    // MARK: Log
+
+    func add(log level: String, _ text: String) {
+        log.append(LogLine(level: level, text: text))
+        if log.count > 500 { log.removeFirst(log.count - 500) }
+    }
+
+    func clearLog() { log = [] }
+
+    var logText: String { log.map { "\($0.time.formatted(date: .omitted, time: .standard)) [\($0.level)] \($0.text)" }.joined(separator: "\n") }
+}

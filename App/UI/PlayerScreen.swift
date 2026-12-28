@@ -1,0 +1,406 @@
+import AVKit
+import SwiftUI
+import VLCKitSPM
+
+enum PlayerResult { case closed, next, failed(String) }
+
+struct PlayerScreen: View {
+    let stream: Stream
+    let native: Bool
+    let target: Target
+    let full: Title
+    let next: Target?
+    let finish: (PlayerResult) -> Void
+
+    var body: some View {
+        Group {
+            if native { NativePlayerScreen(stream: stream, target: target, full: full, finish: finish) }
+            else { VLCPlayerScreen(stream: stream, target: target, full: full, next: next, finish: finish) }
+        }
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+            try? AVAudioSession.sharedInstance().setActive(true)
+            Orientation.set(.landscape)
+        }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            Orientation.set(UIDevice.current.userInterfaceIdiom == .phone ? .portrait : .all)
+        }
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
+    }
+}
+
+@MainActor
+enum Orientation {
+    static func set(_ mask: UIInterfaceOrientationMask) {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        scene?.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+    }
+}
+
+struct Track: Identifiable, Equatable { var id: Int; var name: String }
+
+/// Wraps VLC, which plays MKV, HEVC, DTS and the other formats Apple's own player refuses.
+final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
+    enum Phase: Equatable { case loading, playing, paused, ended, failed }
+    @Published var phase = Phase.loading
+    @Published var time = 0.0
+    @Published var duration = 0.0
+    @Published var audio: [Track] = []
+    @Published var subtitles: [Track] = []
+    @Published var audioID = -1
+    @Published var subtitleID = -1
+    let player = VLCMediaPlayer()
+    private var startAt: Double?
+
+    func open(_ stream: Stream, at position: Double?) {
+        guard let url = Web.url(stream.url) else { phase = .failed; return }
+        let media = VLCMedia(url: url)
+        media.addOption(":network-caching=3000")
+        for (name, value) in stream.headers ?? [:] {
+            if name.lowercased() == "referer" { media.addOption(":http-referrer=\(value)") }
+            if name.lowercased() == "user-agent" { media.addOption(":http-user-agent=\(value)") }
+        }
+        startAt = position
+        player.delegate = self
+        player.media = media
+        player.play()
+    }
+
+    func close() {
+        player.delegate = nil
+        player.stop()
+        player.drawable = nil
+    }
+
+    func toggle() { if player.isPlaying { player.pause() } else { player.play() } }
+    func seek(_ seconds: Double) {
+        let goal = max(0, duration > 0 ? min(seconds, duration - 2) : seconds)
+        player.time = VLCTime(int: Int32(goal * 1000))
+        time = goal
+    }
+    func pickAudio(_ id: Int) { player.currentAudioTrackIndex = Int32(id); audioID = id }
+    func pickSubtitle(_ id: Int) { player.currentVideoSubTitleIndex = Int32(id); subtitleID = id }
+    func addSubtitle(_ file: URL) { _ = player.addPlaybackSlave(file, type: .subtitle, enforce: true) }
+    func shiftSubtitles(_ seconds: Double) { player.currentVideoSubTitleDelay += Int(seconds * 1_000_000) }
+    var subtitleShift: Double { Double(player.currentVideoSubTitleDelay) / 1_000_000 }
+
+    func readTracks() {
+        func tracks(_ names: [Any], _ ids: [Any]) -> [Track] {
+            zip(ids, names).compactMap { id, name in
+                guard let id = (id as? NSNumber)?.intValue, id >= 0 else { return nil }
+                return Track(id: id, name: name as? String ?? "Spår \(id)")
+            }
+        }
+        audio = tracks(player.audioTrackNames, player.audioTrackIndexes)
+        subtitles = tracks(player.videoSubTitlesNames, player.videoSubTitlesIndexes)
+        audioID = Int(player.currentAudioTrackIndex)
+        subtitleID = Int(player.currentVideoSubTitleIndex)
+    }
+
+    func mediaPlayerStateChanged(_ aNotification: Notification) {
+        let state = player.state
+        DispatchQueue.main.async { [self] in
+            switch state {
+            case .playing: phase = .playing
+            case .paused: phase = .paused
+            case .ended: phase = .ended
+            case .error: phase = .failed
+            case .esAdded: readTracks()
+            default: break
+            }
+        }
+    }
+
+    func mediaPlayerTimeChanged(_ aNotification: Notification) {
+        let now = Double(player.time.intValue) / 1000
+        let length = Double(player.media?.length.intValue ?? 0) / 1000
+        DispatchQueue.main.async { [self] in
+            if length > 0 { duration = length }
+            if let start = startAt, duration > 0 {
+                startAt = nil
+                seek(start)
+                readTracks()
+                return
+            }
+            time = now
+            if phase == .loading { phase = .playing }
+        }
+    }
+}
+
+private struct VLCSurface: UIViewRepresentable {
+    let model: VLCModel
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .black
+        model.player.drawable = view
+        return view
+    }
+    func updateUIView(_ view: UIView, context: Context) {}
+}
+
+private struct VLCPlayerScreen: View {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.scenePhase) private var scene
+    @StateObject private var model = VLCModel()
+    let stream: Stream
+    let target: Target
+    let full: Title
+    let next: Target?
+    let finish: (PlayerResult) -> Void
+
+    @State private var controls = true
+    @State private var scrub: Double?
+    @State private var tracks = false
+    @State private var found: [Subtitle] = []
+    @State private var hide: Task<Void, Never>?
+    @State private var saved = 0.0
+    @State private var ended = false
+
+    private var nearEnd: Bool { next != nil && model.duration > 300 && model.duration - model.time < 40 }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            VLCSurface(model: model).ignoresSafeArea()
+            gestures
+            if model.phase == .loading { ProgressView().controlSize(.large).tint(.white) }
+            if controls { overlay.transition(.opacity) }
+            if nearEnd {
+                Button { leave(.next) } label: { Label("Nästa avsnitt", systemImage: "forward.end.fill").font(.headline).padding(.horizontal, 18).frame(minHeight: 48).foregroundStyle(Theme.ink).background(Theme.paper, in: Capsule()) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .padding(.trailing, 24).padding(.bottom, controls ? 110 : 28)
+            }
+        }
+        .foregroundStyle(.white)
+        .onAppear {
+            model.open(stream, at: app.library.resumePoint(target))
+            showControls()
+        }
+        .task { found = await app.subtitles(target) }
+        .onChange(of: model.phase) { phase in
+            switch phase {
+            case .playing: app.scrobble(.start, target, position: model.time, duration: model.duration)
+            case .paused: save(); app.scrobble(.pause, target, position: model.time, duration: model.duration)
+            case .ended: leave(app.preferences.autoNext && next != nil ? .next : .closed)
+            case .failed: leave(.failed("Filen gick inte att spela. Prova en annan källa."))
+            case .loading: break
+            }
+        }
+        .onChange(of: model.time) { now in if abs(now - saved) > 15 { save() } }
+        .onChange(of: scene) { phase in if phase == .background { save(); if model.player.isPlaying { model.player.pause() } } }
+        .sheet(isPresented: $tracks) { TrackSheet(model: model, found: found) }
+    }
+
+    private func save() {
+        saved = model.time
+        app.report(target, position: model.time, duration: model.duration, full: full)
+    }
+
+    private func leave(_ result: PlayerResult) {
+        guard !ended else { return }
+        ended = true
+        hide?.cancel()
+        if model.phase == .ended { model.time = model.duration }
+        if case .next = result { model.time = max(model.time, model.duration * 0.95) }
+        if case .failed = result {} else {
+            app.scrobble(.stop, target, position: model.time, duration: model.duration)
+            save()
+        }
+        model.close()
+        finish(result)
+    }
+
+    private func showControls() {
+        withAnimation(.easeOut(duration: 0.15)) { controls = true }
+        hide?.cancel()
+        hide = Task {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled, scrub == nil, model.phase == .playing else { return }
+            withAnimation(.easeOut(duration: 0.3)) { controls = false }
+        }
+    }
+
+    private var gestures: some View {
+        HStack(spacing: 0) {
+            ForEach([-10.0, 10.0], id: \.self) { step in
+                Color.clear.contentShape(Rectangle())
+                    .onTapGesture(count: 2) { model.seek(model.time + step); showControls() }
+                    .onTapGesture { if controls { withAnimation { controls = false } } else { showControls() } }
+            }
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+
+    private var overlay: some View {
+        ZStack {
+            VStack {
+                LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom).frame(height: 120)
+                Spacer()
+                LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom).frame(height: 160)
+            }
+            .ignoresSafeArea().allowsHitTesting(false)
+            VStack {
+                HStack(spacing: 14) {
+                    button("xmark", "Stäng") { leave(.closed) }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(target.title.name).font(.headline).lineLimit(1)
+                        if target.episode != nil { Text(target.label).font(.caption).opacity(0.8).lineLimit(1) }
+                    }
+                    Spacer()
+                    button("captions.bubble", "Ljud och undertexter") { model.readTracks(); tracks = true }
+                    if next != nil { button("forward.end.fill", "Nästa avsnitt") { leave(.next) } }
+                }
+                Spacer()
+                HStack(spacing: 56) {
+                    button("gobackward.10", "Bakåt 10 sekunder", 30) { model.seek(model.time - 10); showControls() }
+                    button(model.phase == .playing ? "pause.fill" : "play.fill", model.phase == .playing ? "Pausa" : "Spela", 44) { model.toggle(); showControls() }
+                    button("goforward.10", "Framåt 10 sekunder", 30) { model.seek(model.time + 10); showControls() }
+                }
+                Spacer()
+                HStack(spacing: 12) {
+                    Text(clock(scrub ?? model.time))
+                    Slider(value: Binding(get: { min(scrub ?? model.time, max(model.duration, 1)) }, set: { scrub = $0 }), in: 0...max(model.duration, 1)) { editing in
+                        if !editing, let goal = scrub { model.seek(goal); scrub = nil; showControls() }
+                    }
+                    .tint(Theme.accent).accessibilityLabel("Position")
+                    Text("-" + clock(max(model.duration - (scrub ?? model.time), 0)))
+                }
+                .font(.footnote.monospacedDigit())
+            }
+            .padding(.horizontal, 20).padding(.vertical, 14)
+        }
+    }
+
+    private func button(_ icon: String, _ label: String, _ size: CGFloat = 20, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: icon).font(.system(size: size, weight: .semibold)).frame(minWidth: 48, minHeight: 48).contentShape(Rectangle()) }.accessibilityLabel(label)
+    }
+
+    private func clock(_ seconds: Double) -> String {
+        let s = Int(seconds)
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+private struct TrackSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var model: VLCModel
+    let found: [Subtitle]
+    @State private var loading: String?
+    @State private var error: String?
+    @State private var shift = 0.0
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Ljud") { ForEach(model.audio) { t in row(t.name, model.audioID == t.id) { model.pickAudio(t.id) } } }
+                Section("Undertexter i filen") {
+                    row("Av", model.subtitleID < 0) { model.pickSubtitle(-1) }
+                    ForEach(model.subtitles) { t in row(t.name, model.subtitleID == t.id) { model.pickSubtitle(t.id) } }
+                }
+                Section("Synk") {
+                    Stepper(String(format: "Fördröjning %+.1f s", shift), onIncrement: { change(0.5) }, onDecrement: { change(-0.5) })
+                }
+                Section("Hämta undertexter") {
+                    if let error { Text(error).foregroundStyle(Theme.accent) }
+                    if found.isEmpty { Text("Inga hittades").foregroundStyle(Theme.dim) }
+                    ForEach(found.prefix(80)) { s in
+                        Button { download(s) } label: {
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(Locale(identifier: "sv").localizedString(forLanguageCode: s.lang)?.capitalized ?? s.lang)
+                                    Text(s.name).font(.caption).foregroundStyle(Theme.dim).lineLimit(1)
+                                }
+                                Spacer()
+                                if loading == s.id { ProgressView() }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .navigationTitle("Ljud och undertexter")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Klar") { dismiss() } } }
+        }
+        .preferredColorScheme(.dark)
+        .onAppear { shift = model.subtitleShift }
+    }
+
+    private func change(_ by: Double) { model.shiftSubtitles(by); shift += by }
+
+    private func row(_ name: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { HStack { Text(name); Spacer(); if on { Image(systemName: "checkmark").foregroundStyle(Theme.accent) } } }.buttonStyle(.plain)
+    }
+
+    private func download(_ s: Subtitle) {
+        guard let url = Web.url(s.url) else { return }
+        loading = s.id
+        error = nil
+        Task {
+            defer { loading = nil }
+            do {
+                let (data, response) = try await URLSession.shared.data(from: url)
+                guard (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else { throw EngineError("Undertexten gick inte att hämta") }
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(s.lang)-\(UUID().uuidString.prefix(6)).srt")
+                try data.write(to: file)
+                model.addSubtitle(file)
+                dismiss()
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
+/// Apple's player: only MP4 and HLS, but with AirPlay and picture in picture.
+private struct NativePlayerScreen: View {
+    @EnvironmentObject private var app: AppModel
+    let stream: Stream
+    let target: Target
+    let full: Title
+    let finish: (PlayerResult) -> Void
+    @State private var player = AVPlayer()
+    private let tick = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        AVController(player: player).ignoresSafeArea().background(Color.black)
+            .overlay(alignment: .topLeading) {
+                Button { close(.closed) } label: { Image(systemName: "xmark").font(.headline).foregroundStyle(.white).frame(width: 48, height: 48).background(.black.opacity(0.5), in: Circle()) }
+                    .padding(.top, 60).padding(.leading, 16).accessibilityLabel("Stäng")
+            }
+            .onAppear {
+                guard let url = Web.url(stream.url) else { return close(.failed("Ogiltig adress")) }
+                let options = stream.headers.map { ["AVURLAssetHTTPHeaderFieldsKey": $0 as Any] }
+                player.replaceCurrentItem(with: AVPlayerItem(asset: AVURLAsset(url: url, options: options)))
+                if let start = app.library.resumePoint(target) { player.seek(to: CMTime(seconds: start, preferredTimescale: 600)) }
+                player.play()
+            }
+            .onReceive(tick) { _ in
+                if player.currentItem?.status == .failed { close(.failed("Apples spelare klarar inte filen. Använd vanliga Spela.")) } else { save() }
+            }
+    }
+    private func save() {
+        guard let d = player.currentItem?.duration.seconds, d.isFinite else { return }
+        app.report(target, position: player.currentTime().seconds, duration: d, full: full)
+    }
+    private func close(_ result: PlayerResult) {
+        save()
+        if let d = player.currentItem?.duration.seconds, d.isFinite { app.scrobble(.stop, target, position: player.currentTime().seconds, duration: d) }
+        player.pause()
+        finish(result)
+    }
+}
+
+private struct AVController: UIViewControllerRepresentable {
+    let player: AVPlayer
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let c = AVPlayerViewController()
+        c.player = player
+        c.allowsPictureInPicturePlayback = true
+        return c
+    }
+    func updateUIViewController(_ c: AVPlayerViewController, context: Context) {}
+}

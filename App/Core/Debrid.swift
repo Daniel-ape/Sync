@@ -1,0 +1,233 @@
+import Foundation
+
+enum Service: String, Codable, CaseIterable, Identifiable {
+    case realDebrid, premiumize, allDebrid, torBox
+    var id: String { rawValue }
+    var name: String { ["realDebrid": "Real-Debrid", "premiumize": "Premiumize", "allDebrid": "AllDebrid", "torBox": "TorBox"][rawValue]! }
+    var short: String { ["realDebrid": "RD", "premiumize": "PM", "allDebrid": "AD", "torBox": "TB"][rawValue]! }
+    var keyPage: String {
+        ["realDebrid": "https://real-debrid.com/apitoken", "premiumize": "https://www.premiumize.me/account",
+         "allDebrid": "https://alldebrid.com/apikeys/", "torBox": "https://torbox.app/settings"][rawValue]!
+    }
+    /// Only these two can tell in advance what is ready to stream.
+    var canCheckCache: Bool { self == .premiumize || self == .torBox }
+}
+
+struct Stream: Equatable, Identifiable {
+    var url: String
+    var name: String
+    var headers: [String: String]? = nil
+    var id: String { url }
+}
+
+struct NotCached: LocalizedError {
+    var service: Service
+    var errorDescription: String? { "Filen är inte klar hos \(service.name). Välj en annan källa eller lägg den i molnet." }
+}
+
+struct Debrid {
+    var service: Service
+    var key: String
+    var http = HTTP.live
+    var pause: (Double) async throws -> Void = { try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }
+
+    private var auth: [String: String] { ["Authorization": "Bearer " + key] }
+
+    func call(_ method: String, _ url: String, _ body: HTTP.Body = .none) async throws -> JSON {
+        let (json, status) = try await http.request(method, url, headers: auth, body: body)
+        if status == 401 || status == 403 { throw EngineError("\(service.name) godkände inte nyckeln, eller så saknas ett aktivt abonnemang") }
+        if status == 429 { throw EngineError("\(service.name) har fått för många anrop. Vänta en stund.") }
+        switch service {
+        case .realDebrid:
+            if status >= 400 { throw EngineError("Real-Debrid: " + (json["error"].string ?? "fel \(status)")) }
+        case .premiumize:
+            if json["status"].string == "error" { throw EngineError("Premiumize: " + (json["message"].string ?? "okänt fel")) }
+        case .allDebrid:
+            if json["status"].string == "error" { throw EngineError("AllDebrid: " + (json["error"]["message"].string ?? "okänt fel")) }
+        case .torBox:
+            if status == 404 && json["error"].string == "DOWNLOAD_NOT_CACHED" { throw NotCached(service: .torBox) }
+            if json["success"].raw != nil && !json["success"].bool { throw EngineError("TorBox: " + (json["detail"].string ?? json["error"].string ?? "okänt fel")) }
+        }
+        if status >= 400 { throw EngineError("\(service.name) svarade med fel \(status)") }
+        return json
+    }
+
+    /// Verifies the key and returns a line about the account.
+    func account() async throws -> String {
+        func until(_ seconds: Double?) -> String {
+            guard let seconds, seconds > 0 else { return "inget aktivt abonnemang" }
+            let days = Int((seconds - Date().timeIntervalSince1970) / 86_400)
+            return days > 0 ? "\(days) dagar kvar" : "abonnemanget har gått ut"
+        }
+        switch service {
+        case .realDebrid:
+            let u = try await call("GET", "https://api.real-debrid.com/rest/1.0/user")
+            let left = u["premium"].double ?? 0
+            return "\(u["username"].string ?? "Ansluten") · " + (left > 0 ? "\(Int(left / 86_400)) dagar kvar" : "inget aktivt abonnemang")
+        case .premiumize:
+            let u = try await call("GET", "https://www.premiumize.me/api/account/info")
+            return "Kund \(u["customer_id"].string ?? "") · " + until(u["premium_until"].double)
+        case .allDebrid:
+            let u = try await call("GET", "https://api.alldebrid.com/v4/user")["data"]["user"]
+            return "\(u["username"].string ?? "Ansluten") · " + until(u["premiumUntil"].double)
+        case .torBox:
+            let u = try await call("GET", "https://api.torbox.app/v1/api/user/me")["data"]
+            let end = u["premium_expires_at"].string.flatMap(Catalog.date)?.timeIntervalSince1970
+            return "\(u["email"].string ?? "Ansluten") · " + until(end)
+        }
+    }
+
+    /// Hashes that can be streamed at once.
+    func cached(_ hashes: [String]) async throws -> Set<String> {
+        guard service.canCheckCache, !hashes.isEmpty else { return [] }
+        var found = Set<String>()
+        for start in stride(from: 0, to: hashes.count, by: 80) {
+            let part = Array(hashes[start..<min(start + 80, hashes.count)])
+            if service == .premiumize {
+                let r = try await call("POST", "https://www.premiumize.me/api/cache/check", .form(part.map { ("items[]", $0) }))["response"].array
+                for (hash, ready) in zip(part, r) where ready.bool { found.insert(hash) }
+            } else {
+                let r = try await call("GET", "https://api.torbox.app/v1/api/torrents/checkcached?format=object&hash=" + part.joined(separator: ","))["data"]
+                found.formUnion(r.keys.map { $0.lowercased() })
+            }
+        }
+        return found
+    }
+
+    /// Turns a source into an address the player can open.
+    func stream(_ source: Source, _ target: Target) async throws -> Stream {
+        source.kind == "magnet" ? try await torrent(source, target) : try await hoster(source)
+    }
+
+    private func choose(_ files: [TorrentFile], _ source: Source, _ target: Target) throws -> TorrentFile {
+        guard let file = FilePicker.pick(files, season: target.episode?.season, episode: target.episode?.number, hint: source.fileName) else {
+            throw EngineError(target.episode == nil ? "Källan innehåller ingen video" : "Avsnittet finns inte i den här källan")
+        }
+        return file
+    }
+
+    private func torrent(_ source: Source, _ target: Target) async throws -> Stream {
+        switch service {
+        case .realDebrid:
+            let base = "https://api.real-debrid.com/rest/1.0/"
+            guard let id = try await call("POST", base + "torrents/addMagnet", .form([("magnet", source.url)]))["id"].string else { throw EngineError("Real-Debrid tog inte emot länken") }
+            do {
+                var info = try await call("GET", base + "torrents/info/" + id)
+                for _ in 0..<4 where info["status"].string == "magnet_conversion" {
+                    try await pause(1)
+                    info = try await call("GET", base + "torrents/info/" + id)
+                }
+                guard info["status"].string != "magnet_conversion" else { throw NotCached(service: service) }
+                let file = try choose(info["files"].array.map { TorrentFile(id: $0["id"].string ?? "", path: $0["path"].string ?? "", size: $0["bytes"].double ?? 0) }, source, target)
+                _ = try await call("POST", base + "torrents/selectFiles/" + id, .form([("files", file.id)]))
+                for attempt in 0..<4 {
+                    info = try await call("GET", base + "torrents/info/" + id)
+                    if info["status"].string == "downloaded" { break }
+                    if attempt < 3 { try await pause(1) }
+                }
+                guard info["status"].string == "downloaded", let link = info["links"][0].string else { throw NotCached(service: service) }
+                let r = try await call("POST", base + "unrestrict/link", .form([("link", link)]))
+                guard let url = r["download"].string else { throw EngineError("Real-Debrid gav ingen länk") }
+                return Stream(url: url, name: r["filename"].string ?? file.path)
+            } catch {
+                // This entry was created just above, so removing it never touches older downloads.
+                _ = try? await call("DELETE", base + "torrents/delete/" + id)
+                throw error
+            }
+        case .premiumize:
+            let r: JSON
+            do { r = try await call("POST", "https://www.premiumize.me/api/transfer/directdl", .form([("src", source.url)])) }
+            catch let e as EngineError where e.message.localizedCaseInsensitiveContains("not cached") || e.message.localizedCaseInsensitiveContains("not found") { throw NotCached(service: service) }
+            let content = r["content"].array
+            let file = try choose(content.enumerated().map { TorrentFile(id: "\($0.offset)", path: $0.element["path"].string ?? "", size: $0.element["size"].double ?? 0) }, source, target)
+            guard let url = content[Int(file.id) ?? 0]["link"].string else { throw EngineError("Premiumize gav ingen länk") }
+            return Stream(url: url, name: file.path)
+        case .allDebrid:
+            let base = "https://api.alldebrid.com/"
+            let before = Set(try await call("POST", base + "v4.1/magnet/status")["data"]["magnets"].array.compactMap { $0["id"].string })
+            let m = try await call("POST", base + "v4/magnet/upload", .form([("magnets[]", source.url)]))["data"]["magnets"][0]
+            if let message = m["error"]["message"].string { throw EngineError("AllDebrid: " + message) }
+            guard let id = m["id"].string else { throw EngineError("AllDebrid tog inte emot länken") }
+            guard m["ready"].bool else {
+                if !before.contains(id) { _ = try? await call("POST", base + "v4/magnet/delete", .form([("id", id)])) }
+                throw NotCached(service: service)
+            }
+            let files = try await allDebridFiles(id)
+            let file = try choose(files, source, target)
+            return try await unlock(file.id)
+        case .torBox:
+            let base = "https://api.torbox.app/v1/api/torrents/"
+            let made = try await call("POST", base + "createtorrent", .multipart([("magnet", source.url), ("add_only_if_cached", "true")]))
+            guard let id = made["data"]["torrent_id"].string else { throw NotCached(service: service) }
+            var info = JSON(nil)
+            for attempt in 0..<4 {
+                info = try await call("GET", base + "mylist?bypass_cache=true&id=" + id)["data"]
+                if !info["files"].array.isEmpty { break }
+                if attempt < 3 { try await pause(1) }
+            }
+            guard !info["files"].array.isEmpty else { throw NotCached(service: service) }
+            let file = try choose(info["files"].array.map { TorrentFile(id: $0["id"].string ?? "", path: $0["name"].string ?? "", size: $0["size"].double ?? 0) }, source, target)
+            return Stream(url: try await torBoxLink(id, file.id), name: file.path)
+        }
+    }
+
+    func torBoxLink(_ torrent: String, _ file: String) async throws -> String {
+        let link = try await call("GET", "https://api.torbox.app/v1/api/torrents/requestdl?" + HTTP.query([("token", key), ("torrent_id", torrent), ("file_id", file)]))
+        guard let url = link["data"].string else { throw EngineError("TorBox gav ingen länk") }
+        return url
+    }
+
+    func allDebridFiles(_ id: String) async throws -> [TorrentFile] {
+        let tree = try await call("POST", "https://api.alldebrid.com/v4/magnet/files", .form([("id[]", id)]))["data"]["magnets"][0]["files"].array
+        var files: [TorrentFile] = []
+        func walk(_ list: [JSON], _ folder: String) {
+            for f in list {
+                let path = folder + (f["n"].string ?? "")
+                if let link = f["l"].string { files.append(TorrentFile(id: link, path: path, size: f["s"].double ?? 0)) }
+                walk(f["e"].array, path + "/")
+            }
+        }
+        walk(tree, "")
+        return files
+    }
+
+    private func unlock(_ link: String) async throws -> Stream {
+        let r = try await call("POST", "https://api.alldebrid.com/v4/link/unlock", .form([("link", link)]))["data"]
+        guard let url = r["link"].string else { throw EngineError("AllDebrid behöver mer tid för länken. Försök igen om en stund.") }
+        return Stream(url: url, name: r["filename"].string ?? link)
+    }
+
+    func hoster(_ source: Source) async throws -> Stream {
+        switch service {
+        case .realDebrid:
+            let r = try await call("POST", "https://api.real-debrid.com/rest/1.0/unrestrict/link", .form([("link", source.url)]))
+            guard let url = r["download"].string else { throw EngineError("Real-Debrid stöder inte länken") }
+            return Stream(url: url, name: r["filename"].string ?? source.name)
+        case .premiumize:
+            let r = try await call("POST", "https://www.premiumize.me/api/transfer/directdl", .form([("src", source.url)]))
+            guard let url = r["location"].string ?? r["content"][0]["link"].string else { throw EngineError("Premiumize stöder inte länken") }
+            return Stream(url: url, name: r["filename"].string ?? source.name)
+        case .allDebrid: return try await unlock(source.url)
+        case .torBox: throw EngineError("TorBox kan inte öppna den här typen av länk direkt")
+        }
+    }
+
+    /// Starts a normal download in the person's own cloud, for sources that are not ready yet.
+    func addToCloud(_ source: Source) async throws {
+        switch service {
+        case .realDebrid:
+            let base = "https://api.real-debrid.com/rest/1.0/torrents/"
+            guard let id = try await call("POST", base + "addMagnet", .form([("magnet", source.url)]))["id"].string else { throw EngineError("Real-Debrid tog inte emot länken") }
+            for attempt in 0..<6 {
+                if try await call("GET", base + "info/" + id)["status"].string == "waiting_files_selection" { break }
+                if attempt < 5 { try await pause(1) }
+            }
+            _ = try await call("POST", base + "selectFiles/" + id, .form([("files", "all")]))
+        case .premiumize: _ = try await call("POST", "https://www.premiumize.me/api/transfer/create", .form([("src", source.url)]))
+        case .allDebrid:
+            let m = try await call("POST", "https://api.alldebrid.com/v4/magnet/upload", .form([("magnets[]", source.url)]))["data"]["magnets"][0]
+            if let message = m["error"]["message"].string { throw EngineError("AllDebrid: " + message) }
+        case .torBox: _ = try await call("POST", "https://api.torbox.app/v1/api/torrents/createtorrent", .multipart([("magnet", source.url)]))
+        }
+    }
+}

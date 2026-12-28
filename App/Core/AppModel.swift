@@ -1,0 +1,312 @@
+import Combine
+import Foundation
+
+@MainActor
+final class AppModel: ObservableObject {
+    let packages = PackageStore()
+    let catalog = Catalog()
+    @Published private(set) var library = Library()
+    @Published private(set) var addons: [Addon] = []
+    @Published private(set) var services: [Service] = []
+    @Published private(set) var trakt: TraktLogin?
+    @Published var preferences = Preferences() { didSet { store(preferences, "preferences" + suffix) } }
+    @Published private(set) var profiles = [Profile.first]
+    @Published private(set) var profile = Profile.first
+    @Published var notice: String?
+
+    private let folder: URL
+    /// The first profile keeps the plain names, the others get their own files and keys.
+    private var suffix: String { profile.id == Profile.first.id ? "" : "." + profile.id }
+    private var libraryFile: URL { folder.appendingPathComponent("library\(suffix).json") }
+    private var details: [String: Title] = [:]
+
+    init() {
+        folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if let saved: [Addon] = restore("addons") { addons = saved }
+        services = Service.allCases.filter { Secrets.read("debrid." + $0.rawValue) != nil }
+        if let saved: [Profile] = restore("profiles"), !saved.isEmpty { profiles = saved }
+        select(profiles.first { $0.id == UserDefaults.standard.string(forKey: "profile") } ?? profiles[0])
+    }
+
+    // MARK: Profiles. Each has its own library, preferences and Trakt login. Debrid and packages are shared.
+
+    func select(_ new: Profile) {
+        profile = new
+        UserDefaults.standard.set(new.id, forKey: "profile")
+        library = (try? Data(contentsOf: libraryFile)).flatMap { try? JSONDecoder().decode(Library.self, from: $0) } ?? Library()
+        preferences = restore("preferences" + suffix) ?? Preferences()
+        trakt = Secrets.read("trakt" + suffix).flatMap { try? JSONDecoder().decode(TraktLogin.self, from: Data($0.utf8)) }
+    }
+
+    func save(_ edited: Profile) {
+        if let i = profiles.firstIndex(where: { $0.id == edited.id }) { profiles[i] = edited } else { profiles.append(edited) }
+        if profile.id == edited.id { profile = edited }
+        store(profiles, "profiles")
+    }
+
+    func remove(_ old: Profile) {
+        guard profiles.count > 1, old.id != Profile.first.id else { return }
+        if profile.id == old.id { select(profiles[0]) }
+        profiles.removeAll { $0.id == old.id }
+        store(profiles, "profiles")
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent("library.\(old.id).json"))
+        UserDefaults.standard.removeObject(forKey: "preferences." + old.id)
+        Secrets.write("trakt." + old.id, nil)
+    }
+
+    private func store<T: Encodable>(_ value: T, _ key: String) { UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: key) }
+    private func restore<T: Decodable>(_ key: String) -> T? { UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
+    private func saveLibrary() { try? JSONEncoder().encode(library).write(to: libraryFile, options: .atomic) }
+
+    // MARK: Titles
+
+    func fullTitle(_ title: Title) async throws -> Title {
+        if let ready = details[title.id] { return ready }
+        let full = try await catalog.details(title.id, title.kind)
+        details[title.id] = full
+        return full
+    }
+
+    // MARK: Library, mirrored to Trakt when connected
+
+    func toggleList(_ title: Title) {
+        let on = library.toggleList(title)
+        saveLibrary()
+        toTrakt { try await $0.setListed(title, on) }
+    }
+
+    func setWatched(_ target: Target, _ on: Bool, full: Title) {
+        if on { library.markWatched(target, full: full) } else { library.unmarkWatched(target) }
+        saveLibrary()
+        toTrakt { try await $0.setWatched(target, on) }
+    }
+
+    func setSeason(_ season: Int, of full: Title, watched on: Bool) {
+        guard library.markSeason(season, of: full, watched: on) else { return }
+        saveLibrary()
+        toTrakt { try await $0.setSeason(full, season, on) }
+    }
+
+    // MARK: Backup
+
+    private func suffix(_ p: Profile) -> String { p.id == Profile.first.id ? "" : "." + p.id }
+    private func libraryFile(_ p: Profile) -> URL { folder.appendingPathComponent("library\(suffix(p)).json") }
+
+    func makeBackup() throws -> URL {
+        saveLibrary()
+        let people = profiles.map { p in
+            Backup.Person(profile: p, library: (try? Data(contentsOf: libraryFile(p))).flatMap { try? JSONDecoder().decode(Library.self, from: $0) } ?? Library(),
+                          preferences: restore("preferences" + suffix(p)) ?? Preferences())
+        }
+        let backup = Backup(people: people, addons: addons, packages: packages.packages.map(\.source).filter { $0.hasPrefix("http") })
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Spola-kopia.json")
+        try JSONEncoder().encode(backup).write(to: file, options: .atomic)
+        return file
+    }
+
+    /// Replaces profiles, lists and history here. Packages are fetched again from their links.
+    func restoreBackup(_ data: Data) async throws -> String {
+        guard let backup = try? JSONDecoder().decode(Backup.self, from: data), let first = backup.people.first else { throw EngineError("Filen är ingen säkerhetskopia från Spola") }
+        for person in backup.people {
+            try JSONEncoder().encode(person.library).write(to: libraryFile(person.profile), options: .atomic)
+            store(person.preferences, "preferences" + suffix(person.profile))
+        }
+        profiles = backup.people.map(\.profile)
+        store(profiles, "profiles")
+        select(first.profile)
+        addons = backup.addons
+        store(addons, "addons")
+        var missing = 0
+        for link in backup.packages {
+            do { _ = try await packages.add(link: link) } catch {
+                missing += 1
+                packages.add(log: "error", "\(link): \(error.localizedDescription)")
+            }
+        }
+        return "\(backup.people.count) profiler återställda" + (missing > 0 ? ". \(missing) paket gick inte att hämta, se loggen." : ".")
+    }
+
+    func forget(_ title: Title) {
+        library.forget(title.id)
+        saveLibrary()
+    }
+
+    func removeFromContinue(_ item: Progress) {
+        library.progress[item.id] = nil
+        saveLibrary()
+    }
+
+    func report(_ target: Target, position: Double, duration: Double, full: Title) {
+        guard target.isCatalog else { return }
+        _ = library.report(target, position: position, duration: duration, full: full)
+        saveLibrary()
+    }
+
+    func scrobble(_ action: Trakt.Scrobble, _ target: Target, position: Double, duration: Double) {
+        guard duration > 0, target.isCatalog else { return }
+        toTrakt { try await $0.scrobble(action, target, percent: min(position / duration * 100, 100)) }
+    }
+
+    // MARK: Trakt
+
+    func setTrakt(_ login: TraktLogin?) {
+        trakt = login
+        Secrets.write("trakt" + suffix, login.flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) })
+    }
+
+    private func traktClient() async throws -> Trakt? {
+        guard let login = trakt, login.isConnected else { return nil }
+        let fresh = try await Trakt(login: login).refreshed()
+        if fresh != login, trakt == login { setTrakt(fresh) }
+        return Trakt(login: fresh)
+    }
+
+    private func toTrakt(_ work: @escaping (Trakt) async throws -> Void) {
+        guard trakt?.isConnected == true else { return }
+        Task {
+            do { if let client = try await traktClient() { try await work(client) } }
+            catch { packages.add(log: "error", "Trakt: \(error.localizedDescription)") }
+        }
+    }
+
+    /// Adds what Trakt knows to the library here. Nothing local is removed.
+    func syncTrakt() async throws -> String {
+        let owner = profile.id
+        guard let client = try await traktClient() else { throw EngineError("Trakt är inte anslutet") }
+        let seen = try await client.watched()
+        guard owner == profile.id else { return "" }
+        library.watched.formUnion(seen)
+        var added = 0
+        for item in try await client.watchlist() where !library.watchlist.contains(where: { $0.id == item.id }) {
+            guard let title = try? await catalog.details(item.id, item.kind) else { continue }
+            guard owner == profile.id else { return "" }
+            library.watchlist.append(title.light)
+            added += 1
+        }
+        saveLibrary()
+        return "\(seen.count) sedda och \(added) nya i listan"
+    }
+
+    // MARK: Debrid
+
+    func debrid(_ service: Service) -> Debrid? { Secrets.read("debrid." + service.rawValue).map { Debrid(service: service, key: $0) } }
+
+    func connect(_ service: Service, key: String) async throws -> String {
+        let clean = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        let line = try await Debrid(service: service, key: clean).account()
+        Secrets.write("debrid." + service.rawValue, clean)
+        if !services.contains(service) { services.append(service) }
+        return line
+    }
+
+    func disconnect(_ service: Service) {
+        Secrets.write("debrid." + service.rawValue, nil)
+        services.removeAll { $0 == service }
+    }
+
+    /// Services in the order worth trying for this source.
+    func order(for source: Source) -> [Service] { services.sorted { a, b in source.cachedOn.contains(a) && !source.cachedOn.contains(b) } }
+
+    func open(_ source: Source, _ target: Target) async throws -> Stream {
+        if source.kind == "direct" { return Stream(url: source.url, name: source.name, headers: source.headers) }
+        guard !services.isEmpty else { throw EngineError("Källan behöver en debrid-tjänst. Anslut en under Inställningar.") }
+        var last: Error = EngineError("Källan gick inte att öppna")
+        for service in order(for: source) {
+            guard let client = debrid(service) else { continue }
+            do { return try await client.stream(source, target) } catch {
+                try Task.checkCancellation()
+                last = error
+                packages.add(log: "warn", "\(service.name): \(error.localizedDescription)")
+            }
+        }
+        throw last
+    }
+
+    // MARK: Add-ons
+
+    func addAddon(_ link: String) async throws -> String {
+        let addon = try await AddonClient().load(link)
+        addons.removeAll { $0.id == addon.id }
+        addons.append(addon)
+        store(addons, "addons")
+        return addon.name
+    }
+    func setAddon(_ addon: Addon, enabled: Bool) {
+        guard let i = addons.firstIndex(of: addon) else { return }
+        addons[i].enabled = enabled
+        store(addons, "addons")
+    }
+    func removeAddon(_ addon: Addon) {
+        addons.removeAll { $0.id == addon.id }
+        store(addons, "addons")
+    }
+
+    func subtitles(_ target: Target) async -> [Subtitle] {
+        guard target.isCatalog else { return [] }
+        var all: [Subtitle] = []
+        for base in addons.filter({ $0.enabled && $0.subtitles }).map(\.base) + [AddonClient.openSubtitles] {
+            if let found = try? await AddonClient().subtitles(base, target) { all += found }
+        }
+        let first = preferences.subtitleLanguage
+        let rank = { (s: Subtitle) in s.lang == first ? 0 : s.lang == "eng" ? 1 : 2 }
+        return all.enumerated().sorted { (rank($0.element), $0.element.lang, $0.offset) < (rank($1.element), $1.element.lang, $1.offset) }.map(\.element)
+    }
+}
+
+/// One search for something to play. Lives as long as the source sheet or the auto play screen.
+@MainActor
+final class SourceFinder: ObservableObject {
+    @Published private(set) var all: [Source] = []
+    @Published private(set) var running = false
+    @Published private(set) var problems = 0
+    @Published private(set) var origins = 0
+    private var checked = Set<String>()
+
+    func search(_ target: Target, _ app: AppModel) async {
+        guard !running, all.isEmpty else { return }
+        running = true
+        defer { running = false }
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { @MainActor in
+                await app.packages.search(target.request) { reports in
+                    for r in reports {
+                        self.origins += 1
+                        if r.error != nil { self.problems += 1 }
+                        self.add(r.sources)
+                    }
+                    Task { await self.checkCache(app) }
+                }
+            }
+            for addon in app.addons where addon.enabled && addon.streams {
+                group.addTask { @MainActor in
+                    self.origins += 1
+                    do { self.add(try await AddonClient().sources(addon, target)) } catch {
+                        self.problems += 1
+                        app.packages.add(log: "error", "\(addon.name): \(error.localizedDescription)")
+                    }
+                    await self.checkCache(app)
+                }
+            }
+        }
+        await checkCache(app)
+    }
+
+    /// The same torrent often comes from several places. Keep the first, note the best seeder count.
+    private func add(_ new: [Source]) {
+        for source in new {
+            let same = all.firstIndex { $0.url == source.url || ($0.hash != nil && $0.hash == source.hash && $0.fileName == source.fileName) }
+            if let same { all[same].seeders = max(all[same].seeders ?? 0, source.seeders ?? 0) } else { all.append(source) }
+        }
+    }
+
+    private func checkCache(_ app: AppModel) async {
+        let hashes = Set(all.compactMap(\.hash)).subtracting(checked)
+        guard !hashes.isEmpty else { return }
+        checked.formUnion(hashes)
+        for service in app.services where service.canCheckCache {
+            guard let found = try? await app.debrid(service)?.cached(Array(hashes)) else { continue }
+            for i in all.indices where all[i].hash.map(found.contains) == true { all[i].cached = (all[i].cachedOn + [service]) }
+        }
+    }
+}

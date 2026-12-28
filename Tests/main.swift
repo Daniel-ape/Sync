@@ -1,0 +1,203 @@
+// Logic tests for App/Core. Runs as a plain program, no simulator needed.
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+var ok = 0, bad = 0
+func check(_ name: String, _ pass: Bool, _ info: @autoclosure () -> String = "") {
+    if pass { ok += 1 } else { bad += 1; print("FEL  \(name) \(info())") }
+}
+final class Server {
+    var calls: [String] = []
+    var bodies: [String] = []
+    var answer: (String) -> (Int, String)
+    init(_ answer: @escaping (String) -> (Int, String)) { self.answer = answer }
+    var http: HTTP {
+        HTTP { r in
+            let line = "\(r.httpMethod ?? "") \(r.url!.absoluteString)"
+            self.calls.append(line)
+            self.bodies.append(r.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? "")
+            let (status, text) = self.answer(line)
+            return (Data(text.utf8), status)
+        }
+    }
+}
+func title(_ kind: Kind = .series) -> Title {
+    var t = Title(id: "tt1", kind: kind, name: "Show")
+    t.year = "2008–2013"
+    if kind == .series { t.episodes = [(0, 1), (1, 1), (1, 2), (2, 1)].map { Episode(season: $0.0, number: $0.1, name: "E", aired: Date(timeIntervalSince1970: 0)) } + [Episode(season: 2, number: 2, name: "Future", aired: Date.distantFuture)] }
+    return t
+}
+func magnet(_ name: String = "Show.S01") -> Source { Source(provider: "p", url: "magnet:?xt=urn:btih:" + String(repeating: "a", count: 40), name: name, kind: "magnet") }
+let s1e2 = Target(title: title(), episode: title().episodes[2])
+let movie = Target(title: title(.movie))
+
+func fails(_ work: () async throws -> Any) async -> Error? { do { _ = try await work(); return nil } catch { return error } }
+
+// Catalog
+let meta = Server { $0.contains("/meta/") ? (200, #"{"meta":{"id":"tt1","name":"Show","releaseInfo":"2008–2013","moviedb_id":1396,"imdbRating":"9.5","genres":["Crime"],"director":"D. One","writer":["W"],"trailers":[{"source":"yt"},{"source":"yt"},{"source":"b"}],"videos":[{"season":1,"number":1,"name":"Pilot","firstAired":"2008-01-21T05:00:00.000Z"},{"season":1,"episode":2,"title":"Two"}]}}"#) : (200, #"{"metas":[{"imdb_id":"tt9","name":"A","year":2014},{"id":"kitsu:1","name":"x"},{"id":"tt9","name":"dup"}]}"#) }
+let full = try await Catalog(http: meta.http).details("tt1", .series)
+check("catalog details", full.tmdb == "1396" && full.firstYear == 2008 && full.trailers == ["yt", "b"] && full.directors == ["D. One"] && full.writers == ["W"] && full.episodes.map(\.name) == ["Pilot", "Two"] && full.episodes[0].aired != nil)
+let found = try await Catalog(http: meta.http).list(.movie, .popular, genre: "Sci-Fi", skip: 50)
+check("catalog list", found.map(\.id) == ["tt9"] && found[0].year == "2014")
+check("catalog address", meta.calls.last == "GET https://v3-cinemeta.strem.io/catalog/movie/top/genre=Sci-Fi&skip=50.json", meta.calls.last!)
+_ = try await Catalog(http: meta.http).search("Åsa & co?", .movie)
+check("catalog search address", meta.calls.last!.hasSuffix("search=%C3%85sa%20%26%20co%3F.json"), meta.calls.last!)
+
+let ranked = Server { c in (200, c.contains("skip=50") ? #"{"metas":[{"id":"tt3","name":"C","imdbRating":"9.1"},{"id":"tt1","name":"A","imdbRating":"7.0"}]}"# : c.contains("skip") ? #"{"metas":[]}"# : #"{"metas":[{"id":"tt1","name":"A","imdbRating":"7.0"},{"id":"tt2","name":"B"}]}"#) }
+let bestRated = try await Catalog(http: ranked.http).list(.movie, .rated)
+check("best rated really is ordered", bestRated.map(\.id) == ["tt3", "tt1"], "\(bestRated.map(\.id))")
+
+// Release names
+let r = Release("Movie.2020.2160p.WEB-DL.DV.HDR10.DDP5.1.Atmos.x265")
+check("release tags", r.height == 2160 && r.hdr && r.dolbyVision && r.hevc && !r.cam && r.tags.contains("Atmos") && r.tags.contains("WEB"), "\(r)")
+check("cam", Release("Movie 2024 HDCAM 1080p").cam && Release("Movie.2024.TS.x264").cam && !Release("Its.Camp.Lights.1080p").cam)
+check("quality from source", Release("Film", quality: "4K").height == 2160)
+
+// Files
+let pack = [("Show/Show.S01E01.mkv", 9.0), ("Show/Show.S01E02.mkv", 5), ("Show/Show.S01E12.mkv", 8), ("Show/sample.S01E02.mkv", 99), ("Show/a.txt", 100)].enumerated().map { TorrentFile(id: "\($0.offset)", path: $0.element.0, size: $0.element.1) }
+check("episode in pack", FilePicker.pick(pack, season: 1, episode: 2)?.id == "1")
+check("missing episode is refused", FilePicker.pick(pack, season: 1, episode: 3) == nil)
+check("largest for movies", FilePicker.pick(pack, season: nil, episode: nil)?.id == "0")
+check("episode names", FilePicker.isEpisode("show 1x02", 1, 2) && FilePicker.isEpisode("Show S01E01E02", 1, 2) && FilePicker.isEpisode("s1 e2", 1, 2) && !FilePicker.isEpisode("S11E02", 1, 2) && !FilePicker.isEpisode("S01E20", 1, 2))
+check("magnet hash", Magnet.hash("magnet:?xt=urn:btih:" + String(repeating: "A", count: 40) + "&dn=x") == String(repeating: "a", count: 40) && Magnet.hash("magnet:?xt=urn:btih:" + String(repeating: "A", count: 32)) == String(repeating: "0", count: 40))
+
+// Order
+var ready = magnet("Show 1080p"); ready.cached = [.torBox]
+var p = Preferences(); 
+let cam = magnet("Show 2160p HDCAM"), big = magnet("Show 2160p")
+check("ready first, cam hidden", Ranking.order([big, cam, ready], p).map(\.name) == ["Show 1080p", "Show 2160p"])
+p.onlyCached = true
+check("only ready", Ranking.order([big, ready], p).map(\.name) == ["Show 1080p"])
+p = Preferences(); p.maxHeight = 1080
+check("quality limit", Ranking.order([big, magnet("Show 720p")], p).first?.name == "Show 720p")
+
+// Debrid
+func client(_ s: Service, _ server: Server) -> Debrid { Debrid(service: s, key: "KEY", http: server.http, pause: { _ in }) }
+var polls = 0
+let rd = Server { c in
+    if c.contains("addMagnet") { return (201, #"{"id":"T1"}"#) }
+    if c.contains("selectFiles") { return (204, "") }
+    if c.contains("info/T1") { polls += 1; return (200, polls < 3 ? #"{"status":"waiting_files_selection","files":[{"id":1,"path":"/Show.S01E01.mkv","bytes":9},{"id":2,"path":"/Show.S01E02.mkv","bytes":5}]}"# : #"{"status":"downloaded","links":["https://rd/x"]}"#) }
+    return (200, #"{"download":"https://cdn/e2.mkv","filename":"e2.mkv"}"#)
+}
+let one = try await client(.realDebrid, rd).stream(magnet(), s1e2)
+check("real-debrid plays the right file", one == Stream(url: "https://cdn/e2.mkv", name: "e2.mkv") && rd.bodies.contains("files=2") && !rd.calls.contains { $0.hasPrefix("DELETE") }, "\(rd.calls) \(rd.bodies)")
+let slow = Server { c in c.contains("addMagnet") ? (201, #"{"id":"T1"}"#) : c.contains("info") ? (200, #"{"status":"downloading","files":[{"id":1,"path":"a.mkv","bytes":1}]}"#) : (204, "") }
+let e1 = await fails { try await client(.realDebrid, slow).stream(magnet(), movie) }
+check("real-debrid cleans up when not ready", e1 is NotCached && slow.calls.last == "DELETE https://api.real-debrid.com/rest/1.0/torrents/delete/T1", "\(slow.calls)")
+let e2 = await fails { try await client(.realDebrid, Server { _ in (401, "{}") }).account() }
+check("bad key", (e2 as? EngineError)?.message.contains("godkände inte") == true)
+
+let ad = Server { c in
+    if c.contains("status") { return (200, #"{"status":"success","data":{"magnets":[{"id":5}]}}"#) }
+    if c.contains("upload") { return (200, #"{"status":"success","data":{"magnets":[{"id":7,"ready":true}]}}"#) }
+    if c.contains("files") { return (200, #"{"status":"success","data":{"magnets":[{"id":"7","files":[{"n":"Season 1","e":[{"n":"Show.S01E01.mkv","s":9,"l":"L1"},{"n":"Show.S01E02.mkv","s":5,"l":"L2"}]}]}]}}"#) }
+    return (200, #"{"status":"success","data":{"link":"https://cdn/ad.mkv","filename":"ad.mkv"}}"#)
+}
+let two = try await client(.allDebrid, ad).stream(magnet(), s1e2)
+check("alldebrid nested folders", two.url == "https://cdn/ad.mkv" && ad.bodies.last == "link=L2" && ad.bodies[1].hasPrefix("magnets[]=magnet%3A"), "\(ad.bodies)")
+for (id, removes) in [(5, false), (7, true)] {
+    let s = Server { c in c.contains("status") ? (200, #"{"status":"success","data":{"magnets":[{"id":5}]}}"#) : (200, #"{"status":"success","data":{"magnets":[{"id":\#(id),"ready":false}]}}"#) }
+    _ = await fails { try await client(.allDebrid, s).stream(magnet(), movie) }
+    check("alldebrid never removes older downloads (\(id))", s.calls.contains { $0.contains("delete") } == removes)
+}
+let tb = Server { c in
+    if c.contains("createtorrent") { return (200, #"{"success":true,"data":{"torrent_id":3}}"#) }
+    if c.contains("mylist") { return (200, #"{"success":true,"data":{"files":[{"id":0,"name":"p/Show.S01E02.mkv","size":5},{"id":1,"name":"p/Show.S01E01.mkv","size":9}]}}"#) }
+    if c.contains("checkcached") { return (200, #"{"success":true,"data":{"AAAA":{"name":"x"}}}"#) }
+    return (200, #"{"success":true,"data":"https://cdn/tb.mkv"}"#)
+}
+let three = try await client(.torBox, tb).stream(magnet(), s1e2)
+check("torbox", three.url == "https://cdn/tb.mkv" && tb.calls.last!.hasSuffix("token=KEY&torrent_id=3&file_id=0") && tb.bodies[0].contains("name=\"add_only_if_cached\"\r\n\r\ntrue"), "\(tb.calls)")
+let hits = try await client(.torBox, tb).cached(["aaaa", "bbbb"])
+check("torbox cache", hits == ["aaaa"])
+let e3 = await fails { try await client(.torBox, Server { _ in (404, #"{"success":false,"error":"DOWNLOAD_NOT_CACHED"}"#) }).stream(magnet(), movie) }
+check("torbox not ready", e3 is NotCached)
+let pm = Server { c in c.contains("cache/check") ? (200, #"{"status":"success","response":[false,true]}"#) : (200, #"{"status":"success","content":[{"path":"a/Show.S01E01.mkv","size":9,"link":"u1"},{"path":"a/Show.S01E02.mkv","size":5,"link":"https://cdn/pm.mkv"}]}"#) }
+let four = try await client(.premiumize, pm).stream(magnet(), s1e2)
+let pmHits = try await client(.premiumize, pm).cached(["x", "y"])
+check("premiumize", four.url == "https://cdn/pm.mkv" && pmHits == ["y"] && pm.bodies.last == "items[]=x&items[]=y")
+
+// Cloud
+let rdCloud = Server { c in
+    if c.contains("info/") { return (200, #"{"files":[{"id":1,"path":"/x/b.mkv","bytes":2,"selected":1},{"id":2,"path":"/x/n.txt","selected":0},{"id":3,"path":"/x/a.mkv","bytes":1,"selected":1}],"links":["Lb","La"]}"#) }
+    if c.contains("unrestrict") { return (200, #"{"download":"https://cdn/a.mkv","filename":"a.mkv"}"#) }
+    return (200, #"[{"id":"T","filename":"Pack","bytes":3,"status":"downloaded"},{"id":"U","filename":"Slow","status":"downloading"}]"#)
+}
+let rdc = client(.realDebrid, rdCloud)
+let items = try await rdc.cloud(), rdFiles = try await rdc.files(items[0])
+check("real-debrid cloud", items.map(\.ready) == [true, false] && rdFiles.map(\.name) == ["a.mkv", "b.mkv"] && rdFiles[0].id == "La", "\(rdFiles)")
+let opened = try await rdc.stream(rdFiles[0], in: items[0])
+check("real-debrid cloud play", opened.url == "https://cdn/a.mkv" && rdCloud.bodies.last == "link=La")
+let tbItem = CloudItem(id: "3", name: "p", size: nil, ready: true, link: nil)
+let tbFiles = try await client(.torBox, tb).files(tbItem)
+let tbOpen = try await client(.torBox, tb).stream(tbFiles[1], in: tbItem)
+check("torbox cloud", tbFiles.map(\.id) == ["1", "0"] && tbOpen.url == "https://cdn/tb.mkv")
+let adFiles = try await client(.allDebrid, ad).files(CloudItem(id: "7", name: "p", size: nil, ready: true, link: nil))
+check("alldebrid cloud", adFiles.map(\.id) == ["L1", "L2"])
+let pmCloud = Server { c in c.contains("id=") ? (200, #"{"status":"success","content":[{"id":"9","type":"file","name":"e.mkv","link":"https://cdn/e"}]}"#) : (200, #"{"status":"success","content":[{"id":"1","type":"folder","name":"Show"},{"id":"2","type":"file","name":"m.mp4","link":"https://cdn/m"},{"id":"3","type":"file","name":"n.txt","link":"x"}]}"#) }
+let pmItems = try await client(.premiumize, pmCloud).cloud()
+let inFolder = try await client(.premiumize, pmCloud).files(pmItems[0]), single = try await client(.premiumize, pmCloud).files(pmItems[1])
+check("premiumize cloud", pmItems.count == 2 && inFolder.first?.id == "https://cdn/e" && single.first?.id == "https://cdn/m")
+
+// Add-ons
+let add = Server { c in c.contains("manifest") ? (200, #"{"name":"Test","resources":["catalog",{"name":"stream","types":["movie"]}]}"#) : (200, #"{"streams":[{"name":"Test\n4k","title":"Show.S01E02.2160p.mkv\n👤 12 💾 1.5 GB","infoHash":"ABC","sources":["tracker:udp://t:1","dht:x"]},{"url":"https://h/v.mp4","name":"Direct","behaviorHints":{"proxyHeaders":{"request":{"Referer":"r"}}}},{"externalUrl":"x"}]}"#) }
+let addon = try await AddonClient(http: add.http).load("stremio://host.test/conf/manifest.json")
+check("addon", addon.base == "https://host.test/conf" && addon.streams && !addon.subtitles)
+let list = try await AddonClient(http: add.http).sources(addon, s1e2)
+check("addon address", add.calls.last == "GET https://host.test/conf/stream/series/tt1:1:2.json", add.calls.last!)
+check("addon sources", list.count == 2 && list[0].kind == "magnet" && list[0].seeders == 12 && list[0].size == 1.5 * 1_073_741_824 && list[0].quality == "4K" && list[0].url.contains("&tr=udp%3A%2F%2Ft%3A1") && list[1].kind == "direct" && list[1].headers == ["Referer": "r"], "\(list)")
+
+// Library
+var lib = Library()
+let show = title()
+check("up next starts at S1E1", lib.upNext(show)?.id == "1:1")
+_ = lib.report(s1e2, position: 600, duration: 3000, full: show)
+check("resume", lib.resumePoint(s1e2) == 600 && lib.upNext(show)?.id == "1:2" && lib.continueWatching.count == 1)
+let done = lib.report(s1e2, position: 2900, duration: 3000, full: show)
+check("next episode lined up", done && lib.isWatched(s1e2) && lib.progress["tt1"]?.target.episode?.id == "2:1")
+check("reported once", !lib.report(s1e2, position: 2950, duration: 3000, full: show))
+lib.markWatched(Target(title: show, episode: show.episodes[3]), full: show)
+check("future episodes are not lined up", lib.progress.isEmpty)
+var history = Library(); history.watched = ["tt1", "tt1:1:1", "tt11"]; _ = history.toggleList(show); history.forget("tt1")
+check("forget one title only", history.watched == ["tt11"] && history.isListed(show))
+var binge = Library(); let next2 = title()
+_ = binge.report(Target(title: next2, episode: next2.episodes[1]), position: 600, duration: 3000, full: next2)
+binge.markSeason(1, of: next2, watched: true)
+check("season watched moves on", binge.isSeasonWatched(1, of: next2) && binge.progress["tt1"]?.target.episode?.id == "2:1" && !binge.isSeasonWatched(2, of: next2))
+binge.markSeason(2, of: next2, watched: true)
+check("unaired episodes are left alone", binge.isSeasonWatched(2, of: next2) && !binge.watched.contains("tt1:2:2"))
+binge.markSeason(1, of: next2, watched: false)
+check("season unwatched", !binge.isSeasonWatched(1, of: next2))
+let saved = Backup(people: [.init(profile: .first, library: binge, preferences: Preferences())], addons: [], packages: ["https://x"])
+let loadedBackup = try JSONDecoder().decode(Backup.self, from: JSONEncoder().encode(saved))
+check("backup round trip", loadedBackup == saved)
+let addedToList = lib.toggleList(show); let removedAgain = !lib.toggleList(show)
+check("list", addedToList && removedAgain && lib.watchlist.isEmpty)
+let copy = try JSONDecoder().decode(Library.self, from: JSONEncoder().encode(lib))
+check("saves", copy == lib)
+
+// Trakt
+var login = TraktLogin(clientID: "c", clientSecret: "s"); login.access = "a"; login.expires = .distantFuture
+let tr = Server { c in
+    if c.contains("watched/movies") { return (200, #"[{"movie":{"ids":{"imdb":"tt5"}}}]"#) }
+    if c.contains("watched/shows") { return (200, #"[{"show":{"ids":{"imdb":"tt1"}},"seasons":[{"number":1,"episodes":[{"number":2}]}]}]"#) }
+    if c.contains("device/token") { return (400, "") }
+    return (201, "{}")
+}
+let seen = try await Trakt(login: login, http: tr.http).watched()
+check("trakt watched", seen == ["tt5", "tt1:1:2"])
+try await Trakt(login: login, http: tr.http).scrobble(.stop, s1e2, percent: 95)
+let sent = JSON(data: Data(tr.bodies.last!.utf8))
+check("trakt scrobble", tr.calls.last!.hasSuffix("/scrobble/stop") && sent["episode"]["number"].int == 2 && sent["show"]["ids"]["imdb"].string == "tt1")
+try await Trakt(login: login, http: tr.http).setWatched(s1e2, true)
+check("trakt history", JSON(data: Data(tr.bodies.last!.utf8))["shows"][0]["seasons"][0]["episodes"][0]["number"].int == 2)
+let trend = try await Trakt(login: login, http: Server { _ in (200, #"[{"watchers":5,"show":{"title":"S","year":2020,"ids":{"imdb":"tt7","tmdb":70}}},{"show":{"title":"none","ids":{}}}]"#) }.http).trending(.series)
+check("trakt trending", trend.map(\.id) == ["tt7"] && trend[0].tmdb == "70")
+let waiting = try await Trakt(login: login, http: tr.http).poll(DeviceCode(code: "x", userCode: "y", page: "", interval: 5, expires: Date()))
+check("trakt waits for approval", waiting == nil)
+
+print("\(ok) klarade, \(bad) fel")
+exit(bad == 0 ? 0 : 1)
