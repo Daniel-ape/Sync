@@ -36,15 +36,15 @@ struct SyncMark: View {
     var heads = true
     var body: some View {
         ZStack {
-            arrow([Color(hex: 0xB3122A), Color(hex: 0xFF3B4E)])
-            arrow([Color(hex: 0xC9CCD2), Color(hex: 0xFFFFFF)]).rotationEffect(.degrees(180))
+            arrow([.init(color: Color(hex: 0x7A2CF0), location: 0.12), .init(color: Color(hex: 0xC81F86), location: 0.5), .init(color: Color(hex: 0xFF3044), location: 0.88)])
+            arrow([.init(color: Color(hex: 0xCDBDF2), location: 0.12), .init(color: Color(hex: 0xFFFFFF), location: 0.5)]).rotationEffect(.degrees(180))
         }
         .frame(width: height * Board.size.width / Board.size.height, height: height)
         .accessibilityHidden(true)
     }
-    private func arrow(_ colors: [Color]) -> some View {
+    private func arrow(_ colors: [Gradient.Stop]) -> some View {
         let unit = height / Board.size.height
-        let paint = LinearGradient(colors: colors, startPoint: .bottomLeading, endPoint: .topTrailing)
+        let paint = LinearGradient(stops: colors, startPoint: .bottomLeading, endPoint: .topTrailing)
         return ZStack {
             ArrowLine().trim(from: 0, to: drawn).stroke(paint, style: StrokeStyle(lineWidth: 26 * unit))
             ZStack {
