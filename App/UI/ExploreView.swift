@@ -57,7 +57,7 @@ struct ExploreView: View {
         HStack(spacing: 8) {
             toggle("Movies", films) { films.toggle() }
             toggle("Series", series) { series.toggle() }
-            toggle("Animerat", animated) { animated.toggle() }
+            toggle("Animated", animated) { animated.toggle() }
         }
     }
 

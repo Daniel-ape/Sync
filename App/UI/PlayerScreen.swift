@@ -110,6 +110,9 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     private var stream: Stream?
     private var added: [URL] = []
     private var speed = 1.0
+    /// Sleep timer: a time to pause at, or the end of what is playing.
+    @Published var sleepAt: Date?
+    @Published var sleepAtEnd = false
     private var lastTick = Date()
     private var lastReopen = Date.distantPast
     private var closed = false
@@ -264,6 +267,7 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                 return
             }
             time = now
+            if let at = sleepAt, at <= Date() { sleepAt = nil; pause() }
             if restoring, startAt == nil { restore() }
             if wantsPlay, phase == .loading || phase == .paused { phase = .playing }
         }
@@ -340,7 +344,7 @@ private struct VLCPlayerScreen: View {
             switch phase {
             case .playing: app.scrobble(.start, target, position: model.time, duration: model.duration)
             case .paused: save(); app.scrobble(.pause, target, position: model.time, duration: model.duration)
-            case .ended: leave(app.preferences.autoNext && next != nil ? .next : .closed)
+            case .ended: leave(app.preferences.autoNext && !model.sleepAtEnd && next != nil ? .next : .closed)
             case .failed: leave(.failed("The file could not be played. Try another source."))
             case .loading: break
             }
@@ -431,7 +435,7 @@ private struct VLCPlayerScreen: View {
                     Spacer(minLength: 12)
                     button("captions.bubble.fill", "Choose subtitles") { open(.subtitles) }
                     button("music.note", "Choose audio track") { open(.audio) }
-                    button("gearshape.fill", "Speed") { open(.settings) }
+                    button("gearshape.fill", "Speed and sleep timer") { open(.settings) }
                     CornerLogo()
                 }
                 Spacer()
@@ -551,6 +555,11 @@ private struct TrackSheet: View {
                     Section("Speed") {
                         ForEach(PlaybackSpeed.all, id: \.self) { s in row(PlaybackSpeed.label(s), speed == s) { speed = s } }
                     }
+                    Section {
+                        row("Off", model.sleepAt == nil && !model.sleepAtEnd) { sleep(nil, false) }
+                        ForEach([15, 30, 45, 60], id: \.self) { m in row("In \(m) minutes", false) { sleep(m, false) } }
+                        row("When this ends", model.sleepAtEnd) { sleep(nil, true) }
+                    } header: { Text("Sleep timer") } footer: { if let at = model.sleepAt { Text("Pauses at \(at.formatted(date: .omitted, time: .shortened)).") } }
                 case .subtitles:
                     Section("In the file") {
                         row("Off", model.subtitleID < 0) { model.pickSubtitle(-1) }
@@ -566,7 +575,7 @@ private struct TrackSheet: View {
                             Button { download(s) } label: {
                                 HStack {
                                     VStack(alignment: .leading) {
-                                        Text(Locale(identifier: "sv").localizedString(forLanguageCode: s.lang)?.capitalized ?? s.lang)
+                                        Text(Locale(identifier: "en").localizedString(forLanguageCode: s.lang)?.capitalized ?? s.lang)
                                         Text(s.name).font(.caption).foregroundStyle(Theme.dim).lineLimit(1)
                                     }
                                     Spacer()
@@ -585,6 +594,11 @@ private struct TrackSheet: View {
         .preferredColorScheme(.dark)
         .onAppear { shift = model.subtitleShift }
         .onChange(of: speed) { model.setSpeed($0) }
+    }
+
+    private func sleep(_ minutes: Int?, _ atEnd: Bool) {
+        model.sleepAt = minutes.map { Date().addingTimeInterval(Double($0) * 60) }
+        model.sleepAtEnd = atEnd
     }
 
     private func change(_ by: Double) { model.shiftSubtitles(by); shift += by }

@@ -50,6 +50,7 @@ struct RootView: View {
         .task {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             await app.packages.warmUp()
+            await app.refreshReminders()
         }
         .alert(app.notice ?? "", isPresented: Binding(get: { app.notice != nil }, set: { if !$0 { app.notice = nil } })) { Button("OK") {} }
     }

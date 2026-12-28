@@ -32,6 +32,8 @@ struct Library: Codable, Equatable {
     var watchlist: [Title] = []
     var watched: Set<String> = []
     var progress: [String: Progress] = [:]
+    /// What was watched to the end in the app, for the statistics. nil in files from before 2.0.
+    var history: [Seen]?
 
     var continueWatching: [Progress] { progress.values.sorted { $0.updated > $1.updated } }
 
@@ -54,6 +56,10 @@ struct Library: Codable, Equatable {
         if position / duration >= 0.92 {
             let first = !watched.contains(target.id)
             markWatched(target, full: full, now: now)
+            if first {
+                let seen = Seen(id: target.id, name: full.name, kind: full.kind, minutes: Int(duration / 60), genres: full.genres, date: now)
+                history = Array(((history ?? []) + [seen]).suffix(5000))
+            }
             return first
         }
         guard position > 30 else { return false }
