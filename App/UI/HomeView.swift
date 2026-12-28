@@ -32,6 +32,7 @@ struct HomeView: View {
                 }
                 .padding(.bottom, 24)
             }
+            .movesDock()
             .ignoresSafeArea(edges: rows.isEmpty ? [] : .top)
             .background(Theme.ink)
             .overlay(alignment: .topTrailing) {

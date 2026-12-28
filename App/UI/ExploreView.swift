@@ -39,8 +39,9 @@ struct ExploreView: View {
                     PosterGrid(titles: titles) { Task { await more() } }
                     if loading { ProgressView().frame(maxWidth: .infinity).padding() }
                 }
-                .padding(.vertical, 16)
+                .padding(.vertical, 16).padding(.top, width == .regular ? 76 : 0)
             }
+            .movesDock()
             .background(Theme.ink)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Title.self) { DetailView(start: $0) }
@@ -131,23 +132,29 @@ struct ExploreView: View {
 
 struct ListView: View {
     @EnvironmentObject private var app: AppModel
+    @Environment(\.horizontalSizeClass) private var width
     @State private var kind: Kind?
     var body: some View {
         NavigationStack {
             ScrollView {
-                if app.library.watchlist.isEmpty {
-                    Message(icon: "bookmark", heading: "Listan är tom", text: "Tryck på bokmärket på en film eller serie så hamnar den här.").padding(.top, 100)
-                } else {
-                    Picker("Visa", selection: $kind) {
-                        Text("Allt").tag(Kind?.none)
-                        ForEach(Kind.allCases) { Text($0.label).tag(Kind?.some($0)) }
+                VStack(alignment: .leading, spacing: 18) {
+                    PageTitle(name: "Min lista").padding(.horizontal, width == .regular ? 28 : 16)
+                    if app.library.watchlist.isEmpty {
+                        Message(icon: "bookmark", heading: "Listan är tom", text: "Håll in en affisch, eller öppna en titel, för att lägga den här.").padding(.top, 60)
+                    } else {
+                        Picker("Visa", selection: $kind) {
+                            Text("Allt").tag(Kind?.none)
+                            ForEach(Kind.allCases) { Text($0.label).tag(Kind?.some($0)) }
+                        }
+                        .pickerStyle(.segmented).frame(maxWidth: 420).padding(.horizontal, width == .regular ? 28 : 16)
+                        PosterGrid(titles: app.library.watchlist.filter { kind == nil || $0.kind == kind })
                     }
-                    .pickerStyle(.segmented).padding(.horizontal, 16).padding(.vertical, 8)
-                    PosterGrid(titles: app.library.watchlist.filter { kind == nil || $0.kind == kind })
                 }
+                .padding(.vertical, 20)
             }
+            .movesDock()
             .background(Theme.ink)
-            .navigationTitle("Min lista")
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Title.self) { DetailView(start: $0) }
         }
     }

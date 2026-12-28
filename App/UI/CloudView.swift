@@ -42,8 +42,9 @@ struct CloudView: View {
                         }
                     }
                 }
-                .padding(.horizontal, side).padding(.vertical, 20)
+                .padding(.horizontal, side).padding(.vertical, 20).padding(.top, width == .regular ? 76 : 0)
             }
+            .movesDock()
             .background(Theme.ink)
             .toolbar(.hidden, for: .navigationBar)
             .refreshable { await load() }
@@ -145,6 +146,7 @@ private struct CloudFilesView: View {
                 }
             } else if error == nil { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
         }
+        .withoutDock()
         .listStyle(.plain).scrollContentBackground(.hidden).background(Theme.ink)
         .navigationTitle(item.name).navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)

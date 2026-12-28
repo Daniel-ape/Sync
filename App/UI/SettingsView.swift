@@ -8,35 +8,37 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                PageTitle(name: "Inställningar").listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                 Section("Källor") {
-                    NavigationLink { PackagesView() } label: { line("Paket", "shippingbox.fill", "\(store.packages.filter(\.enabled).count) på") }
-                    NavigationLink { AddonsView() } label: { line("Stremio-tillägg", "puzzlepiece.fill", "\(app.addons.filter(\.enabled).count) på") }
+                    NavigationLink { PackagesView().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Paket", "shippingbox.fill", "\(store.packages.filter(\.enabled).count) på") }
+                    NavigationLink { AddonsView().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Stremio-tillägg", "puzzlepiece.fill", "\(app.addons.filter(\.enabled).count) på") }
                 }
                 Section("Debrid") {
                     ForEach(Service.allCases) { s in
-                        NavigationLink { ServiceView(service: s) } label: { line(s.name, "bolt.fill", app.services.contains(s) ? "Ansluten" : "Inte ansluten") }
+                        NavigationLink { ServiceView(service: s).withoutDock().toolbar(.visible, for: .navigationBar) } label: { line(s.name, "bolt.fill", app.services.contains(s) ? "Ansluten" : "Inte ansluten") }
                     }
                 }
                 Section("Synk") {
-                    NavigationLink { TraktView() } label: { line("Trakt", "arrow.triangle.2.circlepath", app.trakt?.isConnected == true ? app.trakt?.user ?? "Ansluten" : "Inte ansluten") }
+                    NavigationLink { TraktView().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Trakt", "arrow.triangle.2.circlepath", app.trakt?.isConnected == true ? app.trakt?.user ?? "Ansluten" : "Inte ansluten") }
                 }
                 Section("Anpassa") {
-                    NavigationLink { PlaybackSettings() } label: { line("Uppspelning", "play.circle.fill", app.preferences.autoPlay ? "Startar direkt" : "Visar källor") }
-                    NavigationLink { SourceSettings() } label: { line("Filter och sortering", "line.3.horizontal.decrease.circle.fill", app.preferences.maxHeight == 2160 ? "Upp till 4K" : "Upp till \(app.preferences.maxHeight)p") }
-                    NavigationLink { SubtitleSettings() } label: { line("Undertexter och ljud", "captions.bubble.fill", Language.all.first { $0.0 == app.preferences.subtitleLanguage }?.1 ?? "") }
-                    NavigationLink { LookSettings() } label: { line("Utseende och startsida", "paintbrush.fill", "") }
-                    NavigationLink { StorageSettings() } label: { line("Lagring och historik", "internaldrive.fill", "") }
+                    NavigationLink { PlaybackSettings().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Uppspelning", "play.circle.fill", app.preferences.autoPlay ? "Startar direkt" : "Visar källor") }
+                    NavigationLink { SourceSettings().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Filter och sortering", "line.3.horizontal.decrease.circle.fill", app.preferences.maxHeight == 2160 ? "Upp till 4K" : "Upp till \(app.preferences.maxHeight)p") }
+                    NavigationLink { SubtitleSettings().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Undertexter och ljud", "captions.bubble.fill", Language.all.first { $0.0 == app.preferences.subtitleLanguage }?.1 ?? "") }
+                    NavigationLink { LookSettings().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Utseende och startsida", "paintbrush.fill", "") }
+                    NavigationLink { StorageSettings().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Lagring och historik", "internaldrive.fill", "") }
                 }
                 Section {
-                    NavigationLink { BackupView() } label: { Label("Säkerhetskopia", systemImage: "externaldrive.fill") }
-                    NavigationLink { LogView() } label: { Label("Logg", systemImage: "text.alignleft") }
+                    NavigationLink { BackupView().withoutDock().toolbar(.visible, for: .navigationBar) } label: { Label("Säkerhetskopia", systemImage: "externaldrive.fill") }
+                    NavigationLink { LogView().withoutDock().toolbar(.visible, for: .navigationBar) } label: { Label("Logg", systemImage: "text.alignleft") }
                 } footer: {
                     Text("Spola innehåller inga filmer eller serier. Du väljer själv källor och ansvarar för att de är lagliga. Titlar kommer från Cinemeta, undertexter från OpenSubtitles.")
                 }
             }
+            .movesDock()
             .scrollContentBackground(.hidden)
             .background(Theme.ink)
-            .navigationTitle("Inställningar")
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 

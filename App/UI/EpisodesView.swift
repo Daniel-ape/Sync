@@ -24,7 +24,7 @@ struct EpisodesView: View {
                         .padding(.top, 64).padding(.bottom, 24)
                     }
                     .frame(width: 270)
-                    ScrollView { list.padding(.top, 64).padding(.bottom, 32) }
+                    ScrollView { list.padding(.top, 64).padding(.bottom, 32) }.movesDock()
                 }
                 .padding(.horizontal, 28)
             } else {

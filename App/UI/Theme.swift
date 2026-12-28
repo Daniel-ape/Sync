@@ -95,6 +95,7 @@ struct ShelfView: View {
             if loading { ProgressView().padding() }
             if let error { Message(icon: "wifi.slash", heading: "Det gick inte att hämta", text: error, button: "Försök igen") { Task { await more() } } }
         }
+        .movesDock()
         .background(Theme.ink)
         .navigationTitle(width == .regular ? "" : shelf.name)
         .task { if titles.isEmpty { await more() } }
@@ -170,7 +171,7 @@ struct PosterGrid: View {
                     .onAppear { if t.id == titles.last?.id { reachedEnd() } }
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, width == .regular ? 28 : 16)
     }
 }
 

@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct SpolaApp: App {
     @StateObject private var app = AppModel()
+    @StateObject private var dock = DockState()
 
     init() {
         URLCache.shared = URLCache(memoryCapacity: 40_000_000, diskCapacity: 400_000_000)
@@ -20,6 +21,7 @@ struct SpolaApp: App {
             RootView()
                 .environmentObject(app)
                 .environmentObject(app.packages)
+                .environmentObject(dock)
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
         }
@@ -28,6 +30,7 @@ struct SpolaApp: App {
 
 struct RootView: View {
     @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var dock: DockState
     @State private var tab = Page.home
     @Environment(\.horizontalSizeClass) private var width
     @State private var choosing: Bool?
@@ -44,15 +47,15 @@ struct RootView: View {
 
     @ViewBuilder private var tabs: some View {
         if width == .regular {
-            // Home runs under the dock. The others have titles and search fields, which must stay clear of it.
-            if tab == .home {
-                page(tab).overlay(alignment: .top) { Dock(tab: $tab) { choosing = true } }
-            } else {
-                VStack(spacing: 0) {
-                    Dock(tab: $tab) { choosing = true }
-                    page(tab)
+            // Every page runs full height under the floating dock. Only a soft shade keeps the clock readable.
+            page(tab).overlay(alignment: .top) {
+                ZStack(alignment: .top) {
+                    if tab != .home {
+                        LinearGradient(colors: [Theme.ink.opacity(0.9), Theme.ink.opacity(0)], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 44).ignoresSafeArea(edges: .top).allowsHitTesting(false)
+                    }
+                    if !dock.hidden { Dock(tab: $tab) { choosing = true }.transition(.move(edge: .top).combined(with: .opacity)) }
                 }
-                .background(Theme.ink)
             }
         } else {
             TabView(selection: Binding(get: { tab == .watching ? .home : tab }, set: { tab = $0 })) {
@@ -80,6 +83,62 @@ enum Page: String, CaseIterable, Identifiable {
     /// Outlined normally, filled for the page you are on. The magnifying glass has no filled version.
     var icon: String { ["home": "house", "watching": "play.tv", "explore": "magnifyingglass", "list": "bookmark", "cloud": "cloud", "settings": "gearshape"][rawValue]! }
     var chosenIcon: String { self == .explore ? icon : icon + ".fill" }
+}
+
+/// The dock steps aside while you scroll down, and returns when you scroll up or reach the top.
+@MainActor
+final class DockState: ObservableObject {
+    @Published private(set) var hidden = false
+    func set(_ value: Bool) {
+        guard value != hidden else { return }
+        withAnimation(.easeOut(duration: 0.25)) { hidden = value }
+    }
+    func scrolled(from old: ScrollSpot, to new: ScrollSpot) {
+        if new.y < 30 { return set(false) }
+        // A turned iPad or freshly loaded titles also move things. Only react to the person scrolling.
+        guard old.height == new.height, old.content == new.content, new.content > new.height + 200 else { return }
+        let step = new.y - old.y
+        if step > 3 { set(true) } else if step < -5, new.y + new.height < new.content - 100 { set(false) }
+    }
+}
+
+struct ScrollSpot: Equatable { var y: CGFloat; var height: CGFloat; var content: CGFloat }
+
+private struct MovesDock: ViewModifier {
+    @EnvironmentObject private var dock: DockState
+    func body(content: Content) -> some View {
+        Group {
+            if #available(iOS 18.0, *) {
+                content.onScrollGeometryChange(for: ScrollSpot.self) { g in
+                    ScrollSpot(y: g.contentOffset.y + g.contentInsets.top, height: g.containerSize.height, content: g.contentSize.height)
+                } action: { old, new in dock.scrolled(from: old, to: new) }
+            } else { content }
+        }
+        .onAppear { dock.set(false) }
+    }
+}
+
+private struct WithoutDock: ViewModifier {
+    @EnvironmentObject private var dock: DockState
+    func body(content: Content) -> some View { content.onAppear { dock.set(true) } }
+}
+
+/// The large heading of a page. It scrolls away with the content and starts below the dock.
+struct PageTitle: View {
+    @Environment(\.horizontalSizeClass) private var width
+    let name: String
+    var body: some View {
+        Text(name).font(Theme.display(width == .regular ? 52 : 40)).foregroundStyle(Theme.paper)
+            .padding(.top, width == .regular ? 76 : 8)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension View {
+    /// Put directly on a page's vertical scroll view or list.
+    func movesDock() -> some View { modifier(MovesDock()) }
+    /// For pages with their own title bar and back button, where the dock would be in the way.
+    func withoutDock() -> some View { modifier(WithoutDock()) }
 }
 
 /// The iPad's menu: a floating glass dock at the top, icons only. Home scrolls underneath it.
@@ -118,6 +177,7 @@ struct WatchingView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
+                    PageTitle(name: "Tittar på")
                     if items.isEmpty { Message(icon: "play", heading: "Inget påbörjat än", text: "Det du börjar titta på hamnar här, med hur långt du kommit.").padding(.top, 100) }
                     ForEach(Kind.allCases.reversed()) { kind in
                         let some = items.filter { $0.target.title.kind == kind }
@@ -132,9 +192,11 @@ struct WatchingView: View {
                         }
                     }
                 }
-                .padding(24)
+                .padding(.horizontal, 28).padding(.vertical, 20)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(Theme.ink).navigationTitle("Tittar på")
+            .movesDock()
+            .background(Theme.ink).toolbar(.hidden, for: .navigationBar)
         }
         .fullScreenCover(item: $resume) { SourcesView(target: $0, auto: app.preferences.autoPlay) }
     }
@@ -154,7 +216,7 @@ private struct DemoView: View {
         case "ipad": DockPreview()
         case "explore": ExploreView()
         case "profiles": ProfileScreen {}
-        case "cloud": VStack(spacing: 0) { Dock(tab: .constant(.cloud)) {}; CloudView() }
+        case "cloud": CloudView().overlay(alignment: .top) { Dock(tab: .constant(.cloud)) {} }
         case "toplist": NavigationStack { ShelfView(shelf: Shelf(name: "Populära serier med bäst betyg", kind: .series, list: .rated)) }
         case "settings": SettingsView()
         case "packages": NavigationStack { PackagesView() }

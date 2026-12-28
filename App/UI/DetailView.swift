@@ -53,6 +53,7 @@ struct DetailView: View {
             }
             .padding(.bottom, 32)
         }
+        .movesDock()
         .ignoresSafeArea(edges: .top)
         .background(Theme.ink)
         .navigationBarTitleDisplayMode(.inline)
