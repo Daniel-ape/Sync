@@ -143,7 +143,7 @@ private struct SourceList: View {
                             .contextMenu { menu(source) }
                     }
                 }
-                .listRowBackground(Theme.ink).listRowSeparatorTint(Theme.line).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                .listRowBackground(Theme.ink).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
 
                 Section {
                     if !finder.running && shown.isEmpty { nothing }
@@ -277,27 +277,45 @@ struct SourceRow: View {
     let source: Source
     var minutes: Int?
     var busy = false
+    @Environment(\.horizontalSizeClass) private var width
+    /// Quality in its colour to the left, the file in the middle, where it comes from in red to the right.
     var body: some View {
-        let r = source.release
-        HStack(spacing: 12) {
+        let r = source.release, wide = width == .regular
+        HStack(spacing: 0) {
             VStack(spacing: 4) {
-                Text(r.label).font(Theme.display(r.label.count > 5 ? 16 : 20)).foregroundStyle(Theme.quality(r))
+                Text(r.label).font(Theme.display(wide ? 24 : 18)).lineLimit(1).minimumScaleFactor(0.7)
                 if source.kind != "magnet" || !source.cachedOn.isEmpty {
-                    Label(source.cachedOn.isEmpty ? "" : source.cachedOn.map(\.short).joined(separator: " "), systemImage: "bolt.fill")
-                        .labelStyle(.titleAndIcon).font(.caption2.bold()).foregroundStyle(Theme.ready).accessibilityLabel("Klar att spela")
+                    HStack(spacing: 3) {
+                        Image(systemName: "bolt.fill")
+                        if !source.cachedOn.isEmpty { Text(source.cachedOn.map(\.short).joined(separator: " ")) }
+                    }
+                    .font(.caption2.bold()).accessibilityElement(children: .ignore).accessibilityLabel("Klar att spela")
                 }
             }
-            .frame(width: 58)
-            RoundedRectangle(cornerRadius: 2).fill(Theme.quality(r)).frame(width: 3)
+            .foregroundStyle(r.height >= 2160 && !r.cam ? Theme.ink : Theme.paper)
+            .padding(.horizontal, 6)
+            .frame(width: wide ? 120 : 66).frame(maxHeight: .infinity)
+            .background(Theme.quality(r))
             VStack(alignment: .leading, spacing: 5) {
                 Text(source.name).font(.subheadline).foregroundStyle(Theme.paper).lineLimit(2)
                 if !r.tags.isEmpty { Text(r.tags.joined(separator: " · ")).font(.caption.weight(.semibold)).foregroundStyle(Theme.gold) }
-                Text(facts).font(.caption.monospacedDigit()).foregroundStyle(Theme.dim).lineLimit(2)
+                if !facts.isEmpty { Text(facts).font(.caption.monospacedDigit()).foregroundStyle(Theme.dim).lineLimit(2) }
             }
+            .padding(.horizontal, wide ? 18 : 12).padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            if busy { ProgressView() }
+            ZStack {
+                if busy { ProgressView().tint(Theme.paper) }
+                else { Text(source.provider).font(wide ? .headline : .caption.weight(.bold)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7) }
+            }
+            .foregroundStyle(Theme.paper)
+            .padding(.horizontal, 8)
+            .frame(width: wide ? 200 : 84).frame(maxHeight: .infinity)
+            .background(Theme.accent)
         }
-        .padding(.vertical, 12)
+        .frame(minHeight: 68)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Theme.panel)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .contentShape(Rectangle())
     }
     private var facts: String {
@@ -305,7 +323,6 @@ struct SourceRow: View {
         if let size = source.size { parts.append(size < 1_073_741_824 ? "\(Int(size / 1_048_576)) MB" : String(format: "%.1f GB", size / 1_073_741_824)) }
         if let rate = source.bitrate(minutes: minutes) { parts.append(String(format: "%.1f Mbit/s", rate)) }
         if let n = source.seeders, source.kind == "magnet" { parts.append("\(n) seeders") }
-        parts.append(source.provider)
         return parts.joined(separator: " · ")
     }
 }

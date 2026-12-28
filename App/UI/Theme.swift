@@ -14,9 +14,9 @@ enum Theme {
 
     /// Colour of the quality: 4K yellow, 1080p and 720p red, cinema copies blue, the rest grey.
     static func quality(_ r: Release) -> Color {
-        if r.cam { return Color(hex: 0x3D8BFF) }
+        if r.cam { return Color(hex: 0x1F6BE0) }
         if r.height >= 2160 { return Color(hex: 0xFFC83D) }
-        return r.height >= 720 ? accent : Color(hex: 0x9A9A9A)
+        return r.height >= 720 ? accent : Color(hex: 0x5E5E5E)
     }
 }
 
