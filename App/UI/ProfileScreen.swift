@@ -25,7 +25,7 @@ struct ProfileScreen: View {
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             Theme.ink.ignoresSafeArea()
-            Picture(address: backdrop?.background).frame(maxWidth: .infinity, maxHeight: .infinity).clipped().ignoresSafeArea()
+            Backdrop(address: backdrop?.background)
             LinearGradient(stops: [.init(color: Theme.ink, location: width == .regular ? 0.22 : 0), .init(color: Theme.ink.opacity(width == .regular ? 0.1 : 0.45), location: 1)], startPoint: .leading, endPoint: .trailing).ignoresSafeArea()
             if width == .regular, let backdrop {
                 VStack(alignment: .trailing, spacing: 8) {

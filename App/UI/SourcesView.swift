@@ -82,7 +82,7 @@ private struct SourceList: View {
 
     private var autoScreen: some View {
         ZStack {
-            Picture(address: target.title.background).ignoresSafeArea().opacity(0.35)
+            Backdrop(address: target.title.background).opacity(0.35)
             VStack(spacing: 18) {
                 Spacer()
                 TitleArt(title: target.title, size: 36).frame(maxWidth: 280, maxHeight: 120)

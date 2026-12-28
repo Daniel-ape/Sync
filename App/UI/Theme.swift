@@ -38,6 +38,13 @@ struct Picture: View {
     }
 }
 
+/// A picture that fills the whole screen. It is laid over an empty area of the screen's own size,
+/// because a filling image is wider than the screen and would otherwise push everything beside it out of view.
+struct Backdrop: View {
+    let address: String?
+    var body: some View { Color.clear.overlay { Picture(address: address) }.clipped().ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true) }
+}
+
 struct Poster: View {
     @EnvironmentObject private var app: AppModel
     let title: Title
