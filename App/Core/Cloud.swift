@@ -29,7 +29,7 @@ extension Debrid {
                 m["id"].string.map { CloudItem(id: $0, name: m["filename"].string ?? $0, size: m["size"].double, ready: m["statusCode"].int == 4, date: CloudItem.when(m["uploadDate"])) }
             }
         case .torBox:
-            return try await call("GET", "https://api.torbox.app/v1/api/torrents/mylist?bypass_cache=true")["data"].array.compactMap { t in
+            return try await torBox("mylist?bypass_cache=true", empty: true)["data"].array.compactMap { t in
                 t["id"].string.map { CloudItem(id: $0, name: t["name"].string ?? $0, size: t["size"].double, ready: t["download_present"].bool, date: CloudItem.when(t["created_at"])) }
             }
         }

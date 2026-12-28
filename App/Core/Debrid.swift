@@ -25,6 +25,12 @@ struct NotCached: LocalizedError {
     var errorDescription: String? { "Filen är inte klar hos \(service.name). Välj en annan källa eller lägg den i molnet." }
 }
 
+/// TorBox answers 404 both for an empty list and for a file that was added a moment ago.
+struct NotFound: LocalizedError {
+    var detail: String?
+    var errorDescription: String? { "TorBox hittar inte filen just nu. Försök igen om en stund eller välj en annan källa." + (detail.map { " (\($0))" } ?? "") }
+}
+
 struct Debrid {
     var service: Service
     var key: String
@@ -46,6 +52,7 @@ struct Debrid {
             if json["status"].string == "error" { throw EngineError("AllDebrid: " + (json["error"]["message"].string ?? "okänt fel")) }
         case .torBox:
             if status == 404 && json["error"].string == "DOWNLOAD_NOT_CACHED" { throw NotCached(service: .torBox) }
+            if json["error"].string == "ITEM_NOT_FOUND" || status == 404 { throw NotFound(detail: json["detail"].string ?? json["error"].string) }
             if json["success"].raw != nil && !json["success"].bool { throw EngineError("TorBox: " + (json["detail"].string ?? json["error"].string ?? "okänt fel")) }
         }
         if status >= 400 { throw EngineError("\(service.name) svarade med fel \(status)") }
@@ -87,7 +94,7 @@ struct Debrid {
                 let r = try await call("POST", "https://www.premiumize.me/api/cache/check", .form(part.map { ("items[]", $0) }))["response"].array
                 for (hash, ready) in zip(part, r) where ready.bool { found.insert(hash) }
             } else {
-                let r = try await call("GET", "https://api.torbox.app/v1/api/torrents/checkcached?format=object&hash=" + part.joined(separator: ","))["data"]
+                let r = try await torBox("checkcached?format=object&hash=" + part.joined(separator: ","), empty: true)["data"]
                 found.formUnion(r.keys.map { $0.lowercased() })
             }
         }
@@ -160,10 +167,10 @@ struct Debrid {
             let made = try await call("POST", base + "createtorrent", .multipart([("magnet", source.url), ("add_only_if_cached", "true")]))
             guard let id = made["data"]["torrent_id"].string else { throw NotCached(service: service) }
             var info = JSON(nil)
-            for attempt in 0..<4 {
-                info = try await call("GET", base + "mylist?bypass_cache=true&id=" + id)["data"]
+            for attempt in 0..<6 {
+                info = try await torBox("mylist?bypass_cache=true&id=" + id, empty: true)["data"]
                 if !info["files"].array.isEmpty { break }
-                if attempt < 3 { try await pause(1) }
+                if attempt < 5 { try await pause(1) }
             }
             guard !info["files"].array.isEmpty else { throw NotCached(service: service) }
             let file = try choose(info["files"].array.map { TorrentFile(id: $0["id"].string ?? "", path: $0["name"].string ?? "", size: $0["size"].double ?? 0) }, source, target)
@@ -171,8 +178,21 @@ struct Debrid {
         }
     }
 
+    /// A TorBox request where "nothing found" is an answer and not a failure.
+    func torBox(_ path: String, empty: Bool) async throws -> JSON {
+        do { return try await call("GET", "https://api.torbox.app/v1/api/torrents/" + path) }
+        catch is NotFound where empty { return JSON(nil) }
+    }
+
     func torBoxLink(_ torrent: String, _ file: String) async throws -> String {
-        let link = try await call("GET", "https://api.torbox.app/v1/api/torrents/requestdl?" + HTTP.query([("token", key), ("torrent_id", torrent), ("file_id", file)]))
+        let path = "https://api.torbox.app/v1/api/torrents/requestdl?" + HTTP.query([("token", key), ("torrent_id", torrent), ("file_id", file)])
+        var link = JSON(nil)
+        // A file that was just added can be missing for a few seconds.
+        for attempt in 0..<4 {
+            do { link = try await call("GET", path); break }
+            catch let error as NotFound { if attempt == 3 { throw error } }
+            try await pause(Double(attempt + 1))
+        }
         guard let url = link["data"].string else { throw EngineError("TorBox gav ingen länk") }
         return url
     }

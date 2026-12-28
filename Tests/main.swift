@@ -129,6 +129,20 @@ let hits = try await client(.torBox, tb).cached(["aaaa", "bbbb"])
 check("torbox cache", hits == ["aaaa"])
 let e3 = await fails { try await client(.torBox, Server { _ in (404, #"{"success":false,"error":"DOWNLOAD_NOT_CACHED"}"#) }).stream(magnet(), movie) }
 check("torbox not ready", e3 is NotCached)
+let missing = (404, #"{"success":false,"error":"ITEM_NOT_FOUND","detail":"Nothing here."}"#)
+let emptyBox = client(.torBox, Server { _ in missing })
+let noItems = try await emptyBox.cloud(), noHits = try await emptyBox.cached(["aaaa"])
+check("torbox empty account is not an error", noItems.isEmpty && noHits.isEmpty)
+var lists = 0, links = 0
+let late = Server { c in
+    if c.contains("createtorrent") { return (200, #"{"success":true,"data":{"torrent_id":3}}"#) }
+    if c.contains("mylist") { lists += 1; return lists < 3 ? missing : (200, #"{"success":true,"data":{"files":[{"id":4,"name":"a.mkv","size":5}]}}"#) }
+    links += 1; return links < 3 ? (404, "") : (200, #"{"success":true,"data":"https://cdn/late.mkv"}"#)
+}
+let lateStream = try await client(.torBox, late).stream(magnet(), movie)
+check("torbox waits for a new file", lateStream.url == "https://cdn/late.mkv" && lists == 3 && links == 3)
+let gone = await fails { try await emptyBox.torBoxLink("1", "0") }
+check("torbox missing file is explained", gone is NotFound && gone?.localizedDescription.contains("hittar inte filen") == true)
 let pm = Server { c in c.contains("cache/check") ? (200, #"{"status":"success","response":[false,true]}"#) : (200, #"{"status":"success","content":[{"path":"a/Show.S01E01.mkv","size":9,"link":"u1"},{"path":"a/Show.S01E02.mkv","size":5,"link":"https://cdn/pm.mkv"}]}"#) }
 let four = try await client(.premiumize, pm).stream(magnet(), s1e2)
 let pmHits = try await client(.premiumize, pm).cached(["x", "y"])
