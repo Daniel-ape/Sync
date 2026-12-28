@@ -9,6 +9,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var addons: [Addon] = []
     @Published private(set) var services: [Service] = []
     @Published private(set) var trakt: TraktLogin?
+    @Published private(set) var hasTMDB = Secrets.read("tmdb") != nil
     @Published var preferences = Preferences() { didSet { store(preferences, "preferences" + suffix) } }
     @Published private(set) var profiles = [Profile.first]
     @Published private(set) var profile = Profile.first
@@ -176,10 +177,45 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func traktTitles(_ catalog: TraktCatalog, page: Int = 1) async throws -> [Title] {
-        guard let client = try await traktClient() else { throw EngineError("Trakt är inte anslutet") }
-        return try await client.titles(catalog, page: page)
+    // MARK: Rows on Home
+
+    /// One page of a row. `have` is how many titles are already shown.
+    func titles(_ row: HomeEntry, page: Int = 1, have: Int = 0) async throws -> [Title] {
+        switch row.origin {
+        case .library: return []
+        case .catalog:
+            let parts = row.path.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+            guard let kind = row.kind, let list = Catalog.List(rawValue: parts[0]) else { return [] }
+            let genre = list == .new ? String(Calendar.current.component(.year, from: Date())) : parts.count > 1 && !parts[1].isEmpty ? parts[1] : nil
+            return try await catalog.list(kind, list, genre: genre, skip: have).filter { $0.kind == kind }
+        case .trakt:
+            guard let client = try await traktClient() else { throw EngineError("Trakt är inte anslutet") }
+            return try await client.titles(TraktCatalog(path: row.path, name: row.name, kind: row.kind), page: page)
+        case .tmdb:
+            guard let client = tmdb else { throw EngineError("TMDB är inte anslutet") }
+            return try await client.titles(row.path, row.kind, page: page)
+        case .addon:
+            return try await catalog.fetch(row.path + (have > 0 ? "/skip=\(have)" : "") + ".json", row.kind ?? .movie)
+        }
     }
+    /// Can this row be filled right now?
+    func reaches(_ row: HomeEntry) -> Bool {
+        switch row.origin {
+        case .library: return false
+        case .trakt: return trakt?.isConnected == true
+        case .tmdb: return hasTMDB
+        case .catalog, .addon: return true
+        }
+    }
+
+    var tmdb: TMDB? { Secrets.read("tmdb").map { TMDB(key: $0) } }
+    func setTMDB(_ key: String?) async throws {
+        let clean = key?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let clean { try await TMDB(key: clean).check() }
+        Secrets.write("tmdb", clean)
+        hasTMDB = clean != nil
+    }
+
     func traktLists() async throws -> [TraktCatalog] {
         guard let client = try await traktClient() else { throw EngineError("Trakt är inte anslutet") }
         return try await client.lists()

@@ -74,19 +74,10 @@ struct Poster: View {
     }
 }
 
-struct Shelf: Hashable {
-    var name: String
-    var kind: Kind
-    var list: Catalog.List
-    var genre: String?
-    /// Set when the list comes from Trakt and not from the ordinary catalog.
-    var trakt: TraktCatalog? = nil
-}
-
 /// A whole catalog list, loaded further as you scroll.
 struct ShelfView: View {
     @EnvironmentObject private var app: AppModel
-    let shelf: Shelf
+    let shelf: HomeEntry
     @Environment(\.horizontalSizeClass) private var width
     @State private var titles: [Title] = []
     @State private var loading = false
@@ -113,9 +104,8 @@ struct ShelfView: View {
         loading = true
         error = nil
         do {
-            let new: [Title]
-            if let trakt = shelf.trakt { new = try await app.traktTitles(trakt, page: page); page += 1 }
-            else { new = try await app.catalog.list(shelf.kind, shelf.list, genre: shelf.genre, skip: titles.count) }
+            let new = try await app.titles(shelf, page: page, have: titles.count)
+            page += 1
             let have = Set(titles.map(\.id)), fresh = new.filter { !have.contains($0.id) }
             titles += fresh
             atEnd = fresh.isEmpty
@@ -127,7 +117,7 @@ struct ShelfView: View {
 struct PosterRow: View {
     let heading: String
     let titles: [Title]
-    var shelf: Shelf?
+    var shelf: HomeEntry?
     @Environment(\.horizontalSizeClass) private var width
     @EnvironmentObject private var app: AppModel
     private var size: CGFloat { PosterSize.row(app.preferences.posterSize, wide: width == .regular) }

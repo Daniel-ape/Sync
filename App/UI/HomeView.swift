@@ -2,8 +2,10 @@ import SwiftUI
 
 struct HomeView: View {
     @EnvironmentObject private var app: AppModel
-    @State private var rows: [HomeRow] = []
-    @State private var trakt: [HomeRow] = []
+    @State private var loaded: [String: [Title]] = [:]
+    @State private var owner = ""
+    @State private var finished = false
+    @State private var editing = false
     @State private var error: String?
     @State private var resume: Target?
     @Environment(\.horizontalSizeClass) private var width
@@ -16,43 +18,57 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 28) {
                     if width == .regular { WideHero(titles: featured) }
                     else if let first = featured.first { Hero(title: first) }
-                    if app.services.isEmpty && !rows.isEmpty { setup }
-                    ContinueRow(heading: "Serier du tittar på", items: app.library.continueWatching.filter { $0.target.title.kind == .series }) { resume = $0 }
-                    ContinueRow(heading: "Filmer du tittar på", items: app.library.continueWatching.filter { $0.target.title.kind == .movie }) { resume = $0 }
-                    PosterRow(heading: "Min lista", titles: Array(app.library.watchlist.prefix(20)))
-                    ForEach(trakt) { PosterRow(heading: $0.shelf.name, titles: $0.titles, shelf: $0.shelf) }
-                    ForEach(rows) { PosterRow(heading: $0.shelf.name, titles: $0.titles, shelf: $0.shelf) }
-                    if rows.isEmpty {
+                    if app.services.isEmpty && !loaded.isEmpty { setup }
+                    ForEach(app.preferences.home) { row($0) }
+                    if loaded.isEmpty {
                         if let error {
-                            Message(icon: "wifi.slash", heading: "Katalogen laddades inte", text: error, button: "Försök igen") { Task { await load() } }.padding(.top, 120)
-                        } else {
+                            Message(icon: "wifi.slash", heading: "Katalogen laddades inte", text: error, button: "Försök igen") { Task { await load(again: true) } }.padding(.top, 120)
+                        } else if !finished {
                             ProgressView().frame(maxWidth: .infinity).padding(.top, 260)
                         }
+                    }
+                    if finished || !loaded.isEmpty {
+                        Button { editing = true } label: { Label("Anpassa startsidan", systemImage: "slider.horizontal.3") }
+                            .buttonStyle(MainButton(filled: false)).frame(maxWidth: 340).frame(maxWidth: .infinity).padding(.top, loaded.isEmpty ? 160 : 8)
                     }
                 }
                 .padding(.bottom, 24)
             }
             .movesDock()
-            .ignoresSafeArea(edges: rows.isEmpty ? [] : .top)
+            .ignoresSafeArea(edges: featured.isEmpty ? [] : .top)
             .background(Theme.ink)
             .overlay(alignment: .topTrailing) {
                 if width != .regular { Button(action: switchProfile) { ProfileMark(profile: app.profile, size: 36) }
                     .frame(width: 48, height: 48).padding(.trailing, 12).accessibilityLabel("Byt profil, \(app.profile.name)") }
             }
-            .refreshable { await load(); await loadTrakt() }
+            .refreshable { await load(again: true) }
             .navigationDestination(for: Title.self) { DetailView(start: $0) }
-            .navigationDestination(for: Shelf.self) { ShelfView(shelf: $0) }
+            .navigationDestination(for: HomeEntry.self) { ShelfView(shelf: $0) }
             .toolbar(.hidden, for: .navigationBar)
         }
-        .task { if rows.isEmpty { await load() } }
-        .task(id: traktKey) { await loadTrakt() }
-        .onChange(of: app.preferences.hiddenRows) { _ in Task { await load() } }
+        .task(id: key) { await load(again: false) }
+        .sheet(isPresented: $editing) {
+            NavigationStack { HomeEditor().toolbar { ToolbarItem(placement: .cancellationAction) { Button("Klar") { editing = false } } } }
+        }
         .fullScreenCover(item: $resume) { SourcesView(target: $0, auto: app.preferences.autoPlay) }
     }
 
-    /// Two popular films and two popular series, taking turns.
+    @ViewBuilder private func row(_ entry: HomeEntry) -> some View {
+        if entry.origin != .library {
+            PosterRow(heading: entry.name, titles: Array((loaded[entry.id] ?? []).prefix(30)), shelf: entry)
+        } else if entry.path == "continue" {
+            ContinueRow(heading: entry.name, items: app.library.continueWatching.filter { $0.target.title.kind == entry.kind }) { resume = $0 }
+        } else {
+            PosterRow(heading: entry.name, titles: Array(app.library.watchlist.prefix(20)))
+        }
+    }
+
+    /// Films and series from the top rows, taking turns. The ordinary catalog first, since it has text and logos.
     private var featured: [Title] {
-        let lists = Kind.allCases.reversed().map { kind in (rows.first { $0.shelf.kind == kind }?.titles ?? []).filter { $0.background != nil }.prefix(3) }
+        let home = app.preferences.home, entries = home.filter { $0.origin == .catalog } + home.filter { $0.origin != .catalog }
+        let lists = Kind.allCases.reversed().map { kind in
+            entries.lazy.map { (loaded[$0.id] ?? []).filter { $0.kind == kind && $0.background != nil }.prefix(3) }.first { !$0.isEmpty } ?? []
+        }
         return (0..<3).flatMap { i in lists.compactMap { $0.count > i ? $0[$0.startIndex + i] : nil } }
     }
 
@@ -74,63 +90,41 @@ struct HomeView: View {
         .padding(.horizontal, 16)
     }
 
-    private var traktKey: String { (app.trakt?.isConnected == true ? "on " : "off ") + app.profile.id + app.preferences.traktRows.map(\.path).joined() }
+    private var key: String { ([app.profile.id, "\(app.trakt?.isConnected == true)", "\(app.hasTMDB)"] + app.preferences.home.map(\.id)).joined(separator: " ") }
 
-    private func loadTrakt() async {
-        guard app.trakt?.isConnected == true else { trakt = []; return }
-        let wanted = app.preferences.traktRows
-        var done: [String: HomeRow] = [:]
-        for catalog in wanted {
-            do {
-                let titles = try await app.traktTitles(catalog)
-                if !titles.isEmpty { done[catalog.path] = HomeRow(shelf: Shelf(name: catalog.name, kind: catalog.kind ?? .movie, list: .popular, trakt: catalog), titles: Array(titles.prefix(30))) }
-            } catch { app.packages.add(log: "warn", "Trakt, \(catalog.name): \(error.localizedDescription)") }
-            if Task.isCancelled { return }
-        }
-        trakt = wanted.compactMap { done[$0.path] }
-    }
-
-    private func load() async {
+    /// Fills the rows that are still empty, or all of them when asked to start again.
+    private func load(again: Bool) async {
+        if owner != app.profile.id { loaded = [:]; owner = app.profile.id }
         error = nil
-        let year = String(Calendar.current.component(.year, from: Date()))
-        let wanted = Shelf.home(year: year).filter { !app.preferences.hiddenRows.contains($0.name) }
-        let catalog = app.catalog
-        let first = rows.isEmpty
-        var done: [String: HomeRow] = [:]
+        finished = false
+        let model = app
+        let wanted = app.preferences.home.filter { app.reaches($0) && (again || loaded[$0.id] == nil) }
         var problem: String?
-        func ordered() -> [HomeRow] { wanted.compactMap { done[$0.name] } }
         // Three at a time: the catalog drops requests when everything is asked for at once.
         for start in stride(from: 0, to: wanted.count, by: 3) {
-            await withTaskGroup(of: (Shelf, [Title]?, String?).self) { group in
-                for shelf in wanted[start..<min(start + 3, wanted.count)] {
+            await withTaskGroup(of: (HomeEntry, [Title]?, String?).self) { group in
+                for entry in wanted[start..<min(start + 3, wanted.count)] {
                     group.addTask {
                         var reason: String?
                         for _ in 0..<2 {
-                            do { return (shelf, try await catalog.list(shelf.kind, shelf.list, genre: shelf.genre), nil) } catch { reason = error.localizedDescription }
+                            do { return (entry, try await model.titles(entry), nil) } catch { reason = error.localizedDescription }
                         }
-                        return (shelf, nil, reason)
+                        return (entry, nil, reason)
                     }
                 }
-                for await (shelf, titles, reason) in group {
-                    let right = (titles ?? []).filter { $0.kind == shelf.kind }
-                    if !right.isEmpty { done[shelf.name] = HomeRow(shelf: shelf, titles: Array(right.prefix(30))) }
+                for await (entry, titles, reason) in group where !Task.isCancelled {
+                    if let titles, !titles.isEmpty { loaded[entry.id] = titles }
                     if let reason {
                         problem = reason
-                        app.packages.add(log: "warn", "Hem, \(shelf.name): \(reason)")
+                        app.packages.add(log: "warn", "Hem, \(entry.name): \(reason)")
                     }
                 }
             }
             if Task.isCancelled { return }
-            if first { rows = ordered() }
         }
-        if !done.isEmpty { rows = ordered() } else if rows.isEmpty { error = problem ?? "Inga titlar kom tillbaka." }
+        finished = true
+        if loaded.isEmpty, !wanted.isEmpty { error = problem ?? "Inga titlar kom tillbaka." }
     }
-}
-
-struct HomeRow: Identifiable {
-    var shelf: Shelf
-    var titles: [Title]
-    var id: String { shelf.trakt?.path ?? shelf.name }
 }
 
 /// iPad: one large title at a time. A tap opens it.
@@ -251,17 +245,5 @@ struct ContinueCard: View {
             Text(item.target.episode != nil && item.position == 0 ? "Nästa: \(item.target.label)" : item.target.label).font(.caption).foregroundStyle(Theme.dim).lineLimit(1)
         }
         .frame(width: 216, alignment: .leading)
-    }
-}
-
-extension Shelf {
-    /// Every row Home can show, in order. The names are also what the settings remember.
-    static func home(year: String) -> [Shelf] {
-        func row(_ name: String, _ kind: Kind, _ list: Catalog.List = .popular, _ genre: String? = nil) -> Shelf { Shelf(name: name, kind: kind, list: list, genre: genre) }
-        return [row("Populära serier", .series), row("Populära filmer", .movie), row("Nya serier", .series, .new, year), row("Nya filmer", .movie, .new, year),
-                row("Populära serier med bäst betyg", .series, .rated), row("Populära filmer med bäst betyg", .movie, .rated),
-                row("Action", .movie, .popular, "Action"), row("Kriminalserier", .series, .popular, "Crime"), row("Komedi", .movie, .popular, "Comedy"),
-                row("Sci-fi", .movie, .popular, "Sci-Fi"), row("Thriller", .movie, .popular, "Thriller"), row("Skräck", .movie, .popular, "Horror"),
-                row("Familj", .movie, .popular, "Family"), row("Animerade serier", .series, .popular, "Animation"), row("Dokumentärer", .movie, .popular, "Documentary")]
     }
 }

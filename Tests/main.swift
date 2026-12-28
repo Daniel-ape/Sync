@@ -9,6 +9,7 @@ func check(_ name: String, _ pass: Bool, _ info: @autoclosure () -> String = "")
     if pass { ok += 1 } else { bad += 1; print("FEL  \(name) \(info())") }
 }
 final class Server {
+    let lock = NSLock()
     var calls: [String] = []
     var bodies: [String] = []
     var answer: (String) -> (Int, String)
@@ -16,9 +17,12 @@ final class Server {
     var http: HTTP {
         HTTP { r in
             let line = "\(r.httpMethod ?? "") \(r.url!.absoluteString)"
-            self.calls.append(line)
-            self.bodies.append(r.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? "")
-            let (status, text) = self.answer(line)
+            // Some calls run side by side.
+            let (status, text) = self.lock.withLock {
+                self.calls.append(line)
+                self.bodies.append(r.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? "")
+                return self.answer(line)
+            }
             return (Data(text.utf8), status)
         }
     }
@@ -243,7 +247,31 @@ let long = Server { c in
 }
 let everything = try await Trakt(login: login, http: long.http).watched()
 check("trakt reads every page", everything == ["tt1", "tt2"])
-check("trakt rows survive older settings", oldSettings.traktRows.count == 4)
+
+// Home rows
+check("home starts with the standard rows", Preferences().home == HomeEntry.standard && Set(HomeEntry.standard.map(\.id)).count == HomeEntry.standard.count)
+var mineHome = Preferences(); mineHome.hiddenRows = ["Action"]
+check("rows hidden earlier stay hidden", !mineHome.home.contains { $0.name == "Action" } && mineHome.home.count == HomeEntry.standard.count - 1)
+mineHome.home = [.trakt(shows), .catalog("Mina skräckisar", .movie, .popular, "Horror")]
+let again = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(mineHome))
+check("own rows are saved in order", again.home.map(\.name) == ["Serier alla tittar på nu", "Mina skräckisar"] && oldSettings.homeRows == nil)
+check("list links", HomeEntry.link("https://trakt.tv/users/anna/lists/bra-filmer?sort=rank")?.path == "users/anna/lists/bra-filmer/items/movie,show"
+      && HomeEntry.link("https://trakt.tv/users/anna/lists/bra-filmer")?.name == "Bra filmer" && HomeEntry.link("https://www.themoviedb.org/list/123-mys")?.path == "list/123"
+      && HomeEntry.link("https://www.themoviedb.org/list/123")?.name == "Lista från TMDB" && HomeEntry.link("https://trakt.tv/movies") == nil && HomeEntry.link("hej") == nil)
+let tm = Server { c in
+    if c.contains("/movie/11/external_ids") { return (200, #"{"imdb_id":"tt11"}"#) }
+    if c.contains("/tv/12/external_ids") { return (200, #"{"imdb_id":"tt12"}"#) }
+    if c.contains("external_ids") { return (404, "{}") }
+    return (200, #"{"page":1,"total_pages":2,"results":[{"id":11,"title":"F","release_date":"2024-05-01","poster_path":"/p.jpg","vote_average":7.26},{"id":12,"media_type":"tv","name":"S"},{"id":13,"title":"Utan nummer"}]}"#)
+}
+let tmTitles = try await TMDB(key: "K", http: tm.http).titles("discover/movie?with_genres=27", .movie)
+check("tmdb row", tmTitles.map(\.id) == ["tt11", "tt12"] && tmTitles.map(\.kind) == [.movie, .series] && tmTitles[0].year == "2024" && tmTitles[0].poster == "https://image.tmdb.org/t/p/w342/p.jpg" && tm.calls[0].hasSuffix("discover/movie?with_genres=27&page=1&api_key=K"), "\(tm.calls)")
+let tmEnd = try await TMDB(key: "K", http: tm.http).titles("movie/popular", .movie, page: 3)
+let tmBad = await fails { try await TMDB(key: "K", http: Server { _ in (401, "{}") }.http).check() }
+check("tmdb end and bad key", tmEnd.isEmpty && (tmBad as? EngineError)?.message.contains("godkände inte") == true)
+let stremio = Server { _ in (200, #"{"name":"T","catalogs":[{"type":"movie","id":"top","name":"Topp","extra":[{"name":"skip"}]},{"type":"movie","id":"s","extra":[{"name":"search","isRequired":true}]},{"type":"tv","id":"x"}]}"#) }
+let stremioRows = try await AddonClient(http: stremio.http).catalogs("https://a.b/manifest.json")
+check("add-on catalogs", stremioRows.map(\.name) == ["Topp: filmer"] && stremioRows[0].path == "https://a.b/catalog/movie/top")
 let waiting = try await Trakt(login: login, http: tr.http).poll(DeviceCode(code: "x", userCode: "y", page: "", interval: 5, expires: Date()))
 check("trakt waits for approval", waiting == nil)
 

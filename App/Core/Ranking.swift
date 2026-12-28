@@ -62,8 +62,12 @@ struct Preferences: Codable, Equatable {
     var posterSize = "medium"
     var startPage = "home"
     var hiddenRows: [String] = []
-    /// Trakt lists shown on Home, in the order they were turned on.
-    var traktRows = Array(TraktCatalog.standard.prefix(4))
+    /// The person's own Home. nil until something has been changed.
+    var homeRows: [HomeEntry]? = nil
+    var home: [HomeEntry] {
+        get { homeRows ?? HomeEntry.standard.filter { !hiddenRows.contains($0.name) } }
+        set { homeRows = newValue }
+    }
 
     init() {}
 
@@ -75,7 +79,7 @@ struct Preferences: Codable, Equatable {
         read(.hideHEVC, &hideHEVC); read(.onlyCached, &onlyCached); read(.sortBy, &sortBy); read(.autoPlay, &autoPlay); read(.autoNext, &autoNext)
         read(.resume, &resume); read(.skip, &skip); read(.speed, &speed); read(.audioLanguage, &audioLanguage); read(.externalPlayer, &externalPlayer)
         read(.subtitleLanguage, &subtitleLanguage); read(.autoSubtitles, &autoSubtitles); read(.subtitleSize, &subtitleSize)
-        read(.posterSize, &posterSize); read(.startPage, &startPage); read(.hiddenRows, &hiddenRows); read(.traktRows, &traktRows)
+        read(.posterSize, &posterSize); read(.startPage, &startPage); read(.hiddenRows, &hiddenRows); read(.homeRows, &homeRows)
     }
 }
 

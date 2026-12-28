@@ -22,6 +22,7 @@ struct SettingsView: View {
                     NavigationLink { TraktView().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Trakt", "arrow.triangle.2.circlepath", app.trakt?.isConnected == true ? app.trakt?.user ?? "Ansluten" : "Inte ansluten") }
                 }
                 Section("Anpassa") {
+                    NavigationLink { HomeEditor().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Rader på Hem", "square.stack.fill", "\(app.preferences.home.count) rader") }
                     NavigationLink { PlaybackSettings().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Uppspelning", "play.circle.fill", app.preferences.autoPlay ? "Startar direkt" : "Visar källor") }
                     NavigationLink { SourceSettings().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Filter och sortering", "line.3.horizontal.decrease.circle.fill", app.preferences.maxHeight == 2160 ? "Upp till 4K" : "Upp till \(app.preferences.maxHeight)p") }
                     NavigationLink { SubtitleSettings().withoutDock().toolbar(.visible, for: .navigationBar) } label: { line("Undertexter och ljud", "captions.bubble.fill", Language.all.first { $0.0 == app.preferences.subtitleLanguage }?.1 ?? "") }
@@ -32,7 +33,7 @@ struct SettingsView: View {
                     NavigationLink { BackupView().withoutDock().toolbar(.visible, for: .navigationBar) } label: { Label("Säkerhetskopia", systemImage: "externaldrive.fill") }
                     NavigationLink { LogView().withoutDock().toolbar(.visible, for: .navigationBar) } label: { Label("Logg", systemImage: "text.alignleft") }
                 } footer: {
-                    Text("Sync innehåller inga filmer eller serier. Du väljer själv källor och ansvarar för att de är lagliga. Titlar kommer från Cinemeta, undertexter från OpenSubtitles.")
+                    Text("Sync innehåller inga filmer eller serier. Du väljer själv källor och ansvarar för att de är lagliga. Titlar kommer från Cinemeta, och från Trakt och TMDB om du ansluter dem. Sync använder TMDB:s API men är varken godkänt eller certifierat av TMDB. Undertexter kommer från OpenSubtitles.")
                 }
             }
             .movesDock()
@@ -108,25 +109,15 @@ private struct SubtitleSettings: View {
 
 private struct LookSettings: View {
     @EnvironmentObject private var app: AppModel
-    private let rows = Shelf.home(year: "").map(\.name)
     var body: some View {
         Form {
             Section {
                 Picker("Affischer", selection: $app.preferences.posterSize) { Text("Små").tag("small"); Text("Mellan").tag("medium"); Text("Stora").tag("large") }
                 Picker("Öppna appen på", selection: $app.preferences.startPage) { ForEach(Page.allCases) { Text($0.name).tag($0.rawValue) } }
             }
-            Section("Rader på Hem") {
-                ForEach(rows, id: \.self) { name in
-                    Toggle(isOn: Binding(get: { !app.preferences.hiddenRows.contains(name) }, set: { show(name, $0) })) { Text(name) }
-                }
-            }
+            Section { NavigationLink { HomeEditor() } label: { Text("Rader på Hem") } }
         }
         .navigationTitle("Utseende och startsida")
-    }
-    private func show(_ name: String, _ on: Bool) {
-        var hidden = app.preferences.hiddenRows.filter { $0 != name }
-        if !on { hidden.append(name) }
-        app.preferences.hiddenRows = hidden
     }
 }
 
@@ -225,15 +216,12 @@ private struct ServiceView: View {
     }
 }
 
-private struct TraktView: View {
+struct TraktView: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.openURL) private var openURL
     @State private var id = ""
     @State private var secret = ""
     @State private var code: DeviceCode?
-    @State private var lists: [TraktCatalog] = []
-    @State private var loadingLists = false
-    @State private var listProblem: String?
     @State private var message = ""
     @State private var busy = false
 
@@ -244,12 +232,7 @@ private struct TraktView: View {
                     Button(busy ? "Synkar…" : "Synka nu") { run { message = try await app.syncTrakt() } }.disabled(busy)
                     Button("Koppla från", role: .destructive) { app.setTrakt(nil); message = "" }
                 } footer: { Text(message.isEmpty ? "Det du ser och lägger i listan skickas till Trakt automatiskt." : message) }
-                Section("Kataloger på Hem") { ForEach(TraktCatalog.standard) { row($0) } }
-                Section("Dina listor") {
-                    if loadingLists { ProgressView() }
-                    ForEach(lists) { row($0) }
-                    if !loadingLists && lists.isEmpty { Text(listProblem ?? "Du har inga egna eller gillade listor på Trakt.").foregroundStyle(Theme.dim) }
-                }
+                Section { NavigationLink { TraktRows() } label: { Text("Lägg till Trakt-rader på Hem") } }
             } else if let code {
                 Section("Skriv koden på Trakt") {
                     Text(code.userCode).font(.system(.largeTitle, design: .monospaced).bold()).frame(maxWidth: .infinity).textSelection(.enabled)
@@ -267,22 +250,6 @@ private struct TraktView: View {
         }
         .navigationTitle("Trakt")
         .task(id: code?.code) { await wait() }
-        .task(id: app.trakt?.isConnected) { await loadLists() }
-    }
-
-    private func row(_ catalog: TraktCatalog) -> some View {
-        Toggle(isOn: Binding(get: { app.preferences.traktRows.contains { $0.path == catalog.path } }, set: { on in
-            var rows = app.preferences.traktRows.filter { $0.path != catalog.path }
-            if on { rows.append(catalog) }
-            app.preferences.traktRows = rows
-        })) { Text(catalog.name) }
-    }
-
-    private func loadLists() async {
-        guard app.trakt?.isConnected == true else { return }
-        loadingLists = true
-        do { lists = try await app.traktLists(); listProblem = nil } catch { listProblem = error.localizedDescription }
-        loadingLists = false
     }
 
     private func run(_ work: @escaping () async throws -> Void) {

@@ -220,7 +220,7 @@ private struct DemoView: View {
         case "explore": ExploreView()
         case "profiles": ProfileScreen {}
         case "cloud": CloudView().overlay(alignment: .top) { Dock(tab: .constant(.cloud)) {} }
-        case "toplist": NavigationStack { ShelfView(shelf: Shelf(name: "Populära serier med bäst betyg", kind: .series, list: .rated)) }
+        case "toplist": NavigationStack { ShelfView(shelf: .catalog("Populära serier med bäst betyg", .series, .rated)) }
         case "settings": SettingsView()
         case "packages": NavigationStack { PackagesView() }
         default: HomeView(openSettings: {})

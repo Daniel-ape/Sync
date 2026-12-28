@@ -21,10 +21,15 @@ struct AddonClient {
     var http = HTTP.live
     static let openSubtitles = "https://opensubtitles-v3.strem.io"
 
-    func load(_ link: String) async throws -> Addon {
+    static func manifest(_ link: String) -> String {
         var address = link.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "stremio://", with: "https://")
         if !address.contains("://") { address = "https://" + address }
         if !address.hasSuffix("/manifest.json") { address = (address.hasSuffix("/") ? String(address.dropLast()) : address) + "/manifest.json" }
+        return address
+    }
+
+    func load(_ link: String) async throws -> Addon {
+        let address = AddonClient.manifest(link)
         let (m, status) = try await http.request("GET", address)
         guard status == 200, let name = m["name"].string else { throw EngineError("Länken är inget Stremio-tillägg") }
         let resources = m["resources"].array.compactMap { $0.string ?? $0["name"].string }

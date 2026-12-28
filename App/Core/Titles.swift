@@ -124,7 +124,7 @@ struct Catalog {
         try await fetch("\(base)/catalog/\(kind.rawValue)/top/search=\(HTTP.encode(text)).json", kind)
     }
 
-    private func fetch(_ address: String, _ kind: Kind) async throws -> [Title] {
+    func fetch(_ address: String, _ kind: Kind) async throws -> [Title] {
         let (json, status) = try await http.request("GET", address)
         guard status == 200 else { throw EngineError("Katalogen svarade med fel \(status)") }
         var seen = Set<String>()
