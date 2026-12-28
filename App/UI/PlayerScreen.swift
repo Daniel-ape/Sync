@@ -59,7 +59,9 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     /// VLC counts backwards here: a lower number gives larger text.
     init(subtitleSize: Int) {
-        player = VLCMediaPlayer(options: ["--freetype-rel-fontsize=\(subtitleSize)"])
+        player = VLCMediaPlayer(options: ["--freetype-rel-fontsize=\(subtitleSize)",
+                                          // White text on a solid black box.
+                                          "--freetype-color=16777215", "--freetype-background-color=0", "--freetype-background-opacity=255"])
         super.init()
     }
 
