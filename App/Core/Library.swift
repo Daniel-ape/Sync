@@ -78,6 +78,11 @@ struct Library: Codable, Equatable {
         if on, progress[full.id]?.target.episode?.season == season { markWatched(Target(title: full, episode: last), full: full, now: now) }
         return true
     }
+    /// Seen and released episodes, in one season or in all regular ones.
+    func seen(_ season: Int?, of full: Title) -> (seen: Int, all: Int) {
+        let list = full.episodes.filter { (season == nil ? $0.season > 0 : $0.season == season) && $0.isOut }
+        return (list.filter { watched.contains(Target.key(full.id, $0.season, $0.number)) }.count, list.count)
+    }
     func isSeasonWatched(_ season: Int, of full: Title) -> Bool {
         let list = full.episodes(in: season).filter(\.isOut)
         return !list.isEmpty && list.allSatisfy { watched.contains(Target.key(full.id, $0.season, $0.number)) }

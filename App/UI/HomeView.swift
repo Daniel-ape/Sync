@@ -2,7 +2,7 @@ import SwiftUI
 
 struct HomeView: View {
     @EnvironmentObject private var app: AppModel
-    @State private var rows: [(Shelf, [Title])] = []
+    @State private var rows: [HomeRow] = []
     @State private var trending: [(String, [Title])] = []
     @State private var error: String?
     @State private var resume: Target?
@@ -14,14 +14,14 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    if width == .regular { WideHero(titles: featured) { resume = $0 } }
+                    if width == .regular { WideHero(titles: featured) }
                     else if let first = featured.first { Hero(title: first) }
                     if app.services.isEmpty && !rows.isEmpty { setup }
                     ContinueRow(heading: "Serier du tittar på", items: app.library.continueWatching.filter { $0.target.title.kind == .series }) { resume = $0 }
                     ContinueRow(heading: "Filmer du tittar på", items: app.library.continueWatching.filter { $0.target.title.kind == .movie }) { resume = $0 }
                     PosterRow(heading: "Min lista", titles: Array(app.library.watchlist.prefix(20)))
                     ForEach(trending, id: \.0) { PosterRow(heading: $0.0, titles: $0.1) }
-                    ForEach(rows, id: \.0) { PosterRow(heading: $0.0.name, titles: $0.1, shelf: $0.0) }
+                    ForEach(rows) { PosterRow(heading: $0.shelf.name, titles: $0.titles, shelf: $0.shelf) }
                     if rows.isEmpty {
                         if let error {
                             Message(icon: "wifi.slash", heading: "Katalogen laddades inte", text: error, button: "Försök igen") { Task { await load() } }.padding(.top, 120)
@@ -51,8 +51,8 @@ struct HomeView: View {
 
     /// Two popular films and two popular series, taking turns.
     private var featured: [Title] {
-        let lists = rows.prefix(2).map { $0.1.filter { $0.background != nil }.prefix(2) }
-        return (0..<2).flatMap { i in lists.compactMap { $0.count > i ? $0[$0.startIndex + i] : nil } }
+        let lists = Kind.allCases.reversed().map { kind in (rows.first { $0.shelf.kind == kind }?.titles ?? []).filter { $0.background != nil }.prefix(3) }
+        return (0..<3).flatMap { i in lists.compactMap { $0.count > i ? $0[$0.startIndex + i] : nil } }
     }
 
     private var setup: some View {
@@ -87,41 +87,54 @@ struct HomeView: View {
         let year = String(Calendar.current.component(.year, from: Date()))
         let wanted = Shelf.home(year: year).filter { !app.preferences.hiddenRows.contains($0.name) }
         let catalog = app.catalog
-        var done: [Int: [Title]] = [:]
+        let first = rows.isEmpty
+        var done: [String: HomeRow] = [:]
         var problem: String?
-        let fresh = rows.isEmpty
-        await withTaskGroup(of: (Int, Result<[Title], Error>).self) { group in
-            for (i, w) in wanted.enumerated() {
-                group.addTask {
-                    do { return (i, .success(try await catalog.list(w.kind, w.list, genre: w.genre))) } catch { return (i, .failure(error)) }
+        func ordered() -> [HomeRow] { wanted.compactMap { done[$0.name] } }
+        // Three at a time: the catalog drops requests when everything is asked for at once.
+        for start in stride(from: 0, to: wanted.count, by: 3) {
+            await withTaskGroup(of: (Shelf, [Title]?, String?).self) { group in
+                for shelf in wanted[start..<min(start + 3, wanted.count)] {
+                    group.addTask {
+                        var reason: String?
+                        for _ in 0..<2 {
+                            do { return (shelf, try await catalog.list(shelf.kind, shelf.list, genre: shelf.genre), nil) } catch { reason = error.localizedDescription }
+                        }
+                        return (shelf, nil, reason)
+                    }
+                }
+                for await (shelf, titles, reason) in group {
+                    let right = (titles ?? []).filter { $0.kind == shelf.kind }
+                    if !right.isEmpty { done[shelf.name] = HomeRow(shelf: shelf, titles: Array(right.prefix(30))) }
+                    if let reason {
+                        problem = reason
+                        app.packages.add(log: "warn", "Hem, \(shelf.name): \(reason)")
+                    }
                 }
             }
-            for await (i, result) in group {
-                switch result {
-                case .success(let titles):
-                    done[i] = Array(titles.prefix(30))
-                    // Show what has arrived, in the right order, while the rest loads.
-                    if fresh { rows = wanted.indices.compactMap { n in done[n].flatMap { $0.isEmpty ? nil : (wanted[n], $0) } } }
-                case .failure(let e): problem = e.localizedDescription
-                }
-            }
+            if Task.isCancelled { return }
+            if first { rows = ordered() }
         }
-        var new: [(Shelf, [Title])] = []
-        for (i, w) in wanted.enumerated() { if let titles = done[i], !titles.isEmpty { new.append((w, titles)) } }
-        if !new.isEmpty { rows = new } else { error = problem ?? "Inga titlar kom tillbaka." }
+        if !done.isEmpty { rows = ordered() } else if rows.isEmpty { error = problem ?? "Inga titlar kom tillbaka." }
     }
 }
 
-/// iPad: one large title, and small posters to switch between.
+struct HomeRow: Identifiable {
+    var shelf: Shelf
+    var titles: [Title]
+    var id: String { shelf.name }
+}
+
+/// iPad: one large title at a time. A tap opens it.
 private struct WideHero: View {
     @EnvironmentObject private var app: AppModel
     let titles: [Title]
-    let play: (Target) -> Void
     @State private var index = 0
     private let turn = Timer.publish(every: 9, on: .main, in: .common).autoconnect()
     private var title: Title? { titles.indices.contains(index) ? titles[index] : titles.first }
     var body: some View {
         if let title {
+            NavigationLink(value: title) {
             Color.clear.frame(height: 620)
                 .background { Picture(address: title.background).id(title.id) }
                 .clipped()
@@ -132,27 +145,14 @@ private struct WideHero: View {
                         TitleArt(title: title, size: 56).frame(maxWidth: 380, maxHeight: 150, alignment: .leading)
                         FactLine(title: title)
                         if let text = title.overview { Text(text).foregroundStyle(Theme.paper.opacity(0.88)).lineLimit(3) }
-                        HStack(spacing: 10) {
-                            if title.kind == .movie { Button { play(Target(title: title)) } label: { Label("Spela", systemImage: "play.fill") }.buttonStyle(MainButton()) }
-                            NavigationLink(value: title) { Text(title.kind == .movie ? "Mer" : "Visa avsnitt") }.buttonStyle(MainButton(filled: title.kind == .series))
-                        }
                     }
                     .frame(maxWidth: 430, alignment: .leading)
                     .padding(.leading, 24)
                 }
-                .overlay(alignment: .bottomTrailing) {
-                    HStack(spacing: 10) {
-                        ForEach(Array(titles.enumerated()), id: \.element.id) { i, t in
-                            Button { withAnimation(.easeOut(duration: 0.25)) { index = i } } label: {
-                                Poster(title: t).frame(width: 92)
-                                    .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.paper.opacity(i == index ? 1 : 0), lineWidth: 3) }
-                            }
-                            .buttonStyle(.plain).accessibilityLabel("Visa \(t.name)")
-                        }
-                    }
-                    .padding(.trailing, 24)
-                }
-                .onReceive(turn) { _ in if !titles.isEmpty { withAnimation(.easeOut(duration: 0.5)) { index = (index + 1) % titles.count } } }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onReceive(turn) { _ in if !titles.isEmpty { withAnimation(.easeOut(duration: 0.5)) { index = (index + 1) % titles.count } } }
         }
     }
 }

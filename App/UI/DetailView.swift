@@ -7,7 +7,6 @@ struct DetailView: View {
     @Environment(\.openURL) private var openURL
     let start: Title
     @State private var full: Title?
-    @State private var season = 1
     @State private var play: PlayRequest?
     @State private var error: String?
     @State private var wholeText = false
@@ -15,6 +14,7 @@ struct DetailView: View {
     @State private var forgetting = false
     @Environment(\.horizontalSizeClass) private var width
 
+    private var side: CGFloat { width == .regular ? 28 : 16 }
     private var title: Title { full ?? start }
     private var target: Target? {
         if title.kind == .movie { return Target(title: title) }
@@ -23,35 +23,33 @@ struct DetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Color.clear.frame(height: 380)
+            VStack(alignment: .leading, spacing: 20) {
+                Color.clear.frame(height: width == .regular ? 480 : 380)
                     .background { Picture(address: title.background) }
                     .clipped()
                     .overlay { LinearGradient(stops: [.init(color: Theme.ink.opacity(0.4), location: 0), .init(color: .clear, location: 0.3), .init(color: Theme.ink, location: 1)], startPoint: .top, endPoint: .bottom) }
                     .overlay(alignment: .bottomLeading) {
                         VStack(alignment: .leading, spacing: 10) {
-                            TitleArt(title: title, size: 38).frame(maxWidth: 280, maxHeight: 110, alignment: .leading)
+                            TitleArt(title: title, size: width == .regular ? 52 : 38).frame(maxWidth: width == .regular ? 380 : 280, maxHeight: width == .regular ? 150 : 110, alignment: .leading)
                             FactLine(title: title)
+                            if let full, full.kind == .series {
+                                let count = app.library.seen(nil, of: full)
+                                Text("\(full.seasons.filter { $0 > 0 }.count) säsonger · \(count.seen) av \(count.all) avsnitt sedda").font(.footnote.weight(.medium)).foregroundStyle(Theme.dim)
+                            }
                         }
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, side)
                     }
-                if width == .regular { wide } else {
-                VStack(alignment: .leading, spacing: 18) {
-                    buttons
-                    if let error { Text(error).font(.footnote).foregroundStyle(Theme.accent) }
+                VStack(alignment: .leading, spacing: 20) {
                     if let text = title.overview {
                         Text(text).font(.body).foregroundStyle(Theme.paper.opacity(0.88)).lineLimit(wholeText ? nil : 4)
                             .onTapGesture { withAnimation { wholeText.toggle() } }
                     }
-                    if !title.cast.isEmpty {
-                        Text("Med ").foregroundColor(Theme.dim) + Text(title.cast.prefix(6).joined(separator: ", ")).foregroundColor(Theme.paper.opacity(0.88))
-                    }
-                    if title.kind == .series { episodes }
-                    clips
+                    actions
+                    if let error { Text(error).font(.footnote).foregroundStyle(Theme.accent) }
                 }
-                .font(.subheadline)
-                .padding(.horizontal, 16)
-                }
+                .frame(maxWidth: 560, alignment: .leading)
+                .padding(.horizontal, side)
+                clips.padding(.horizontal, side)
             }
             .padding(.bottom, 32)
         }
@@ -61,9 +59,7 @@ struct DetailView: View {
         .task {
             guard full == nil else { return }
             do {
-                let loaded = try await app.fullTitle(start)
-                full = loaded
-                season = app.library.upNext(loaded)?.season ?? loaded.seasons.first ?? 1
+                full = try await app.fullTitle(start)
             } catch { self.error = error.localizedDescription }
         }
         .sheet(isPresented: $info) { InfoSheet(title: title) }
@@ -71,26 +67,6 @@ struct DetailView: View {
             Button("Glöm position och historik", role: .destructive) { app.forget(title) }
         } message: { Text("Gäller bara den här appen. Trakt ändras inte.") }
         .fullScreenCover(item: $play) { SourcesView(target: $0.target, auto: $0.auto) }
-    }
-
-    /// iPad: what to do on the left, episodes and clips on the right.
-    private var wide: some View {
-        HStack(alignment: .top, spacing: 32) {
-            VStack(alignment: .leading, spacing: 18) {
-                buttons
-                if let error { Text(error).font(.footnote).foregroundStyle(Theme.accent) }
-                if let text = title.overview { Text(text).font(.body).foregroundStyle(Theme.paper.opacity(0.88)) }
-                if !title.cast.isEmpty { Text("Med " + title.cast.prefix(6).joined(separator: ", ")).foregroundStyle(Theme.dim) }
-            }
-            .frame(width: 330)
-            VStack(alignment: .leading, spacing: 24) {
-                if title.kind == .series { episodes }
-                clips
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .font(.subheadline)
-        .padding(.horizontal, 24)
     }
 
     @ViewBuilder private var clips: some View {
@@ -114,97 +90,73 @@ struct DetailView: View {
         }
     }
 
-    private var buttons: some View {
-        VStack(spacing: 10) {
-            Button { if let target { play = PlayRequest(target: target, auto: app.preferences.autoPlay) } } label: { Label(playLabel, systemImage: "play.fill") }
-                .buttonStyle(MainButton()).disabled(target == nil)
-            HStack(spacing: 10) {
-                small(app.preferences.autoPlay ? "Källor" : "Snabbstart", app.preferences.autoPlay ? "list.bullet" : "bolt.fill") { if let target { play = PlayRequest(target: target, auto: !app.preferences.autoPlay) } }
-                small("Lista", app.library.isListed(title) ? "bookmark.fill" : "bookmark", on: app.library.isListed(title)) { app.toggleList(title) }
-                if title.kind == .movie {
-                    let seen = app.library.watched.contains(title.id)
-                    small("Sedd", seen ? "checkmark.circle.fill" : "checkmark.circle", on: seen) { app.setWatched(Target(title: title), !seen, full: title) }
+    /// Everything you can do with the title, one row each on a sheet of glass.
+    private var actions: some View {
+        VStack(spacing: 2) {
+            HStack(spacing: 0) {
+                Button { begin(target) } label: { rowLabel(playLabel, "play.fill") }.buttonStyle(.plain).disabled(target == nil)
+                if let full, let episode = target?.episode {
+                    step("backward.end.fill", "Förra avsnittet", full.episode(before: episode), full)
+                    step("forward.end.fill", "Nästa avsnitt", full.episode(after: episode), full)
+                    Button {
+                        if let any = full.episodes.filter({ $0.season > 0 && $0.isOut }).randomElement() { begin(Target(title: full, episode: any)) }
+                    } label: { Image(systemName: "shuffle").font(.headline).frame(width: 48, height: 54).contentShape(Rectangle()) }
+                        .buttonStyle(.plain).accessibilityLabel("Slumpa ett avsnitt")
                 }
-                small("Mer info", "info.circle") { info = true }
-                Menu {
-                    Button { app.toggleList(title) } label: { Label(app.library.isListed(title) ? "Ta bort från listan" : "Lägg i listan", systemImage: "bookmark") }
-                    if let target { Button { app.setWatched(target, !app.library.isWatched(target), full: title) } label: { Label(target.episode.map { "Markera \($0.code) som sedd" } ?? "Ändra sedd", systemImage: "checkmark.circle") } }
-                    if let item = app.library.progress[title.id] { Button { app.removeFromContinue(item) } label: { Label("Ta bort från Tittar på", systemImage: "xmark.circle") } }
-                    Button(role: .destructive) { forgetting = true } label: { Label("Glöm historiken", systemImage: "trash") }
-                } label: { smallLabel("Hantera", "ellipsis.circle", false) }
             }
+            .foregroundStyle(Theme.paper)
+            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            Button { app.toggleList(title) } label: {
+                rowLabel(app.library.isListed(title) ? "I min lista" : "Lägg i min lista", app.library.isListed(title) ? "bookmark.fill" : "bookmark")
+            }
+            .buttonStyle(.plain)
+            if let full, full.kind == .series {
+                NavigationLink { EpisodesView(full: full) } label: { rowLabel("Fler avsnitt", "rectangle.stack.fill", opens: true) }.buttonStyle(.plain)
+            }
+            Button { info = true } label: { rowLabel("Mer information", "info.circle", opens: true) }.buttonStyle(.plain)
+            Menu {
+                if let target {
+                    Button { play = PlayRequest(target: target, auto: !app.preferences.autoPlay) } label: { Label(app.preferences.autoPlay ? "Välj källa" : "Spela bästa källan direkt", systemImage: "bolt") }
+                    Button { app.setWatched(target, !app.library.isWatched(target), full: title) } label: {
+                        Label((app.library.isWatched(target) ? "Markera som osedd" : "Markera som sedd") + (target.episode.map { ": \($0.code)" } ?? ""), systemImage: "checkmark.circle")
+                    }
+                }
+                if let item = app.library.progress[title.id] { Button { app.removeFromContinue(item) } label: { Label("Ta bort från Tittar på", systemImage: "xmark.circle") } }
+                Button(role: .destructive) { forgetting = true } label: { Label("Glöm historiken", systemImage: "trash") }
+            } label: { rowLabel("Hantera", "slider.horizontal.3", opens: true) }
         }
+        .padding(6)
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private func begin(_ target: Target?) {
+        if let target { play = PlayRequest(target: target, auto: app.preferences.autoPlay) }
+    }
+
+    private func step(_ icon: String, _ label: String, _ episode: Episode?, _ full: Title) -> some View {
+        Button { if let episode { begin(Target(title: full, episode: episode)) } } label: {
+            Image(systemName: icon).font(.headline).opacity(episode == nil ? 0.35 : 1).frame(width: 48, height: 54).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(episode == nil).accessibilityLabel(label)
+    }
+
+    private func rowLabel(_ text: String, _ icon: String, opens: Bool = false) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon).font(.system(size: 18, weight: .semibold)).frame(width: 26)
+            Text(text).font(.headline).lineLimit(1)
+            Spacer(minLength: 0)
+            if opens { Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Theme.dim) }
+        }
+        .foregroundStyle(Theme.paper)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, minHeight: 54)
+        .contentShape(Rectangle())
     }
 
     private var playLabel: String {
         guard let target else { return "Laddar…" }
         let verb = app.library.resumePoint(target) == nil ? "Spela" : "Fortsätt"
         return target.episode.map { "\(verb) \($0.code)" } ?? verb
-    }
-
-    private func small(_ label: String, _ icon: String, on: Bool = false, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { smallLabel(label, icon, on) }.buttonStyle(.plain)
-    }
-
-    private func smallLabel(_ label: String, _ icon: String, _ on: Bool) -> some View {
-        VStack(spacing: 5) {
-            Image(systemName: icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(on ? Theme.accent : Theme.paper).frame(height: 22)
-            Text(label).font(.caption).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.8)
-        }
-        .frame(maxWidth: .infinity, minHeight: 60)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-
-    @ViewBuilder private var episodes: some View {
-        if let full {
-            if full.seasons.isEmpty { Text("Inga avsnitt finns i katalogen än.").foregroundStyle(Theme.dim) } else {
-                Menu {
-                    Picker("Säsong", selection: $season) { ForEach(full.seasons, id: \.self) { Text($0 == 0 ? "Specialavsnitt" : "Säsong \($0)").tag($0) } }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(season == 0 ? "Specialavsnitt" : "Säsong \(season)").font(Theme.display(24)).foregroundStyle(Theme.paper)
-                        Image(systemName: "chevron.down").font(.footnote.bold()).foregroundStyle(Theme.dim)
-                    }
-                }
-                let seen = app.library.isSeasonWatched(season, of: full)
-                Button { app.setSeason(season, of: full, watched: !seen) } label: {
-                    Label(seen ? "Hela säsongen är sedd" : "Markera säsongen som sedd", systemImage: seen ? "checkmark.circle.fill" : "checkmark.circle")
-                        .font(.subheadline.weight(.medium)).foregroundStyle(seen ? Theme.accent : Theme.dim).frame(minHeight: 44)
-                }
-                .buttonStyle(.plain)
-                LazyVStack(spacing: 14) {
-                    ForEach(full.episodes(in: season)) { e in row(Target(title: full, episode: e), e, full) }
-                }
-            }
-        } else if error == nil { ProgressView().frame(maxWidth: .infinity).padding() }
-    }
-
-    private func row(_ target: Target, _ e: Episode, _ full: Title) -> some View {
-        let seen = app.library.isWatched(target)
-        let progress = app.library.progress[full.id].flatMap { $0.target.id == target.id ? $0.fraction : nil } ?? 0
-        return Button { play = PlayRequest(target: target, auto: app.preferences.autoPlay) } label: {
-            HStack(alignment: .top, spacing: 12) {
-                Color.clear.frame(width: 132, height: 74)
-                    .background { ZStack { Theme.panel; Picture(address: e.thumbnail) } }
-                    .overlay(alignment: .bottom) { if progress > 0 { Bar(value: progress).padding(6) } }
-                    .overlay(alignment: .topTrailing) { if seen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ready).padding(5) } }
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("\(e.number). \(e.name)").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.paper).lineLimit(2)
-                    if !e.isOut, let date = e.aired { Text("Kommer \(date.formatted(date: .abbreviated, time: .omitted))").font(.caption).foregroundStyle(Theme.gold) }
-                    if let text = e.overview { Text(text).font(.caption).foregroundStyle(Theme.dim).lineLimit(3) }
-                }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-            }
-            .opacity(e.isOut ? 1 : 0.6)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            Button { play = PlayRequest(target: target, auto: !app.preferences.autoPlay) } label: { Label(app.preferences.autoPlay ? "Välj källa" : "Spela bästa källan direkt", systemImage: app.preferences.autoPlay ? "list.bullet" : "bolt.fill") }
-            Button { app.setWatched(target, !seen, full: full) } label: { Label(seen ? "Markera som osedd" : "Markera som sedd", systemImage: "checkmark.circle") }
-        }
     }
 }
 

@@ -53,6 +53,10 @@ struct Title: Codable, Hashable, Identifiable {
         episodes.filter { $0.season > 0 && $0.isOut && ($0.season, $0.number) > (current.season, current.number) }
             .min { ($0.season, $0.number) < ($1.season, $1.number) }
     }
+    func episode(before current: Episode) -> Episode? {
+        episodes.filter { $0.season > 0 && ($0.season, $0.number) < (current.season, current.number) }
+            .max { ($0.season, $0.number) < ($1.season, $1.number) }
+    }
     /// Small copy for lists saved on disk.
     var light: Title {
         var copy = self
