@@ -77,7 +77,9 @@ enum Page: String, CaseIterable, Identifiable {
     case home, watching, explore, list, cloud, settings
     var id: String { rawValue }
     var name: String { ["home": "Hem", "watching": "Tittar på", "explore": "Utforska", "list": "Min lista", "cloud": "Moln", "settings": "Inställningar"][rawValue]! }
-    var icon: String { ["home": "play.rectangle.fill", "watching": "play.fill", "explore": "magnifyingglass", "list": "bookmark.fill", "cloud": "cloud.fill", "settings": "gearshape.fill"][rawValue]! }
+    /// Outlined normally, filled for the page you are on. The magnifying glass has no filled version.
+    var icon: String { ["home": "house", "watching": "play.tv", "explore": "magnifyingglass", "list": "bookmark", "cloud": "cloud", "settings": "gearshape"][rawValue]! }
+    var chosenIcon: String { self == .explore ? icon : icon + ".fill" }
 }
 
 /// The iPad's menu: a floating glass dock at the top, icons only. Home scrolls underneath it.
@@ -92,7 +94,7 @@ private struct Dock: View {
                 .buttonStyle(.plain).accessibilityLabel("Byt profil, \(app.profile.name)")
             ForEach(Page.allCases) { p in
                 Button { withAnimation(.easeOut(duration: 0.25)) { tab = p } } label: {
-                    Image(systemName: p.icon).font(.system(size: 19, weight: .semibold))
+                    Image(systemName: tab == p ? p.chosenIcon : p.icon).font(.system(size: 20, weight: tab == p ? .bold : .semibold))
                         .foregroundStyle(Theme.paper.opacity(tab == p ? 1 : 0.8))
                         .frame(width: 58, height: 48)
                         .background { if tab == p { Capsule().fill(Theme.accent).matchedGeometryEffect(id: "chosen", in: space) } }
