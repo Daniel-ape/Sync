@@ -79,8 +79,12 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     func close() {
         player.delegate = nil
-        player.stop()
-        player.drawable = nil
+        // Stopping can wait on the network, so it must not hold up the way back.
+        let old = player
+        DispatchQueue.global(qos: .userInitiated).async {
+            old.stop()
+            DispatchQueue.main.async { old.drawable = nil }
+        }
     }
 
     func toggle() { if player.isPlaying { player.pause() } else { player.play() } }
@@ -305,9 +309,9 @@ private struct VLCPlayerScreen: View {
                         Text(stream.name).font(.caption).opacity(0.7).lineLimit(1).truncationMode(.middle)
                     }
                     Spacer(minLength: 12)
-                    button("captions.bubble", "Undertexter") { open(.subtitles) }
-                    button("waveform", "Ljud") { open(.audio) }
-                    button("gearshape", "Inställningar") { open(.settings) }
+                    choice("captions.bubble", "Text", "Välj undertexter") { open(.subtitles) }
+                    choice("speaker.wave.2", "Språk", "Välj ljudspår") { open(.audio) }
+                    choice("gearshape", "Mer", "Hastighet") { open(.settings) }
                 }
                 Spacer()
                 VStack(spacing: 8) {
@@ -352,6 +356,18 @@ private struct VLCPlayerScreen: View {
 
     private func button(_ icon: String, _ label: String, _ size: CGFloat = 20, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: icon).font(.system(size: size, weight: .semibold)).frame(width: size + 28, height: size + 28).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(label)
+    }
+
+    /// Icon with a word under it, so it is clear where sound and subtitles are changed.
+    private func choice(_ icon: String, _ word: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 22, weight: .semibold)).frame(height: 26)
+                Text(word).font(.caption.weight(.semibold))
+            }
+            .frame(minWidth: 62, minHeight: 56).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityLabel(label)
     }
 
     private func clock(_ seconds: Double) -> String {
@@ -401,7 +417,7 @@ private struct Timeline: View {
 private enum PlayerPanel: String, Identifiable {
     case subtitles, audio, settings
     var id: String { rawValue }
-    var name: String { ["subtitles": "Undertexter", "audio": "Ljud", "settings": "Inställningar"][rawValue]! }
+    var name: String { ["subtitles": "Undertexter", "audio": "Språk", "settings": "Inställningar"][rawValue]! }
 }
 
 private struct TrackSheet: View {
@@ -419,6 +435,8 @@ private struct TrackSheet: View {
             List {
                 switch panel {
                 case .audio:
+                    if model.audio.isEmpty { Text("Ljudspåren är inte lästa än. Vänta tills filmen har börjat och öppna igen.").foregroundStyle(Theme.dim) }
+                    if model.audio.count == 1 { Text("Den här filen har bara ett språk.").foregroundStyle(Theme.dim) }
                     Section { ForEach(model.audio) { t in row(t.name, model.audioID == t.id) { model.pickAudio(t.id) } } }
                 case .settings:
                     Section("Hastighet") {

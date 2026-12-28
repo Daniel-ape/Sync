@@ -209,9 +209,10 @@ extension View {
     /// Apple's Liquid Glass on iOS 26 and later, a blurred surface on older versions.
     @ViewBuilder func liquidGlass<S: Shape>(in shape: S, tint: Color? = nil) -> some View {
         if #available(iOS 26.0, *) {
-            glassEffect(.regular.tint(tint).interactive(), in: shape)
+            // Without a content shape only the drawn icon takes a tap, and the rest falls through.
+            glassEffect(.regular.tint(tint).interactive(), in: shape).contentShape(shape)
         } else {
-            background(.ultraThinMaterial, in: shape).background(tint ?? .clear, in: shape)
+            background(.ultraThinMaterial, in: shape).background(tint ?? .clear, in: shape).contentShape(shape)
         }
     }
 }
