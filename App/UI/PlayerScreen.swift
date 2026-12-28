@@ -380,9 +380,9 @@ private struct VLCPlayerScreen: View {
                         Text(stream.name).font(.caption).opacity(0.7).lineLimit(1).truncationMode(.middle)
                     }
                     Spacer(minLength: 12)
-                    choice("captions.bubble", "Text", "Välj undertexter") { open(.subtitles) }
-                    choice("speaker.wave.2", "Språk", "Välj ljudspår") { open(.audio) }
-                    choice("gearshape", "Mer", "Hastighet") { open(.settings) }
+                    button("captions.bubble.fill", "Välj undertexter") { open(.subtitles) }
+                    button("music.note", "Välj ljudspår") { open(.audio) }
+                    button("gearshape.fill", "Hastighet") { open(.settings) }
                 }
                 Spacer()
                 VStack(spacing: 8) {
@@ -400,7 +400,7 @@ private struct VLCPlayerScreen: View {
                         Button { model.toggle(); showControls() } label: {
                             Image(systemName: model.wantsPlay ? "pause.fill" : "play.fill").font(.title2.weight(.bold))
                                 .frame(maxWidth: .infinity, minHeight: 58)
-                                .background { Capsule().fill(Theme.accent).frame(maxWidth: 210) }
+                                .background { RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.accent).frame(maxWidth: 220) }
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).accessibilityLabel(model.wantsPlay ? "Pausa" : "Spela")
@@ -420,25 +420,13 @@ private struct VLCPlayerScreen: View {
 
     private func control(_ icon: String, _ label: String, _ on: Bool = true, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.title2.weight(.semibold)).opacity(on ? 1 : 0.3).frame(maxWidth: .infinity, minHeight: 58).contentShape(Rectangle())
+            Image(systemName: icon).font(.title2.weight(.semibold)).foregroundStyle(on ? Theme.accent : Color.white.opacity(0.35)).frame(maxWidth: .infinity, minHeight: 58).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(!on).accessibilityLabel(label)
     }
 
-    private func button(_ icon: String, _ label: String, _ size: CGFloat = 20, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).font(.system(size: size, weight: .semibold)).frame(width: size + 28, height: size + 28).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(label)
-    }
-
-    /// Icon with a word under it, so it is clear where sound and subtitles are changed.
-    private func choice(_ icon: String, _ word: String, _ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 22, weight: .semibold)).frame(height: 26)
-                Text(word).font(.caption.weight(.semibold))
-            }
-            .frame(minWidth: 62, minHeight: 56).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).accessibilityLabel(label)
+    private func button(_ icon: String, _ label: String, _ size: CGFloat = 24, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: icon).font(.system(size: size, weight: .semibold)).foregroundStyle(Theme.accent).frame(width: size + 32, height: size + 32).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(label)
     }
 
     private func clock(_ seconds: Double) -> String {

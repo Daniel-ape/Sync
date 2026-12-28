@@ -58,6 +58,8 @@ let r = Release("Movie.2020.2160p.WEB-DL.DV.HDR10.DDP5.1.Atmos.x265")
 check("release tags", r.height == 2160 && r.hdr && r.dolbyVision && r.hevc && !r.cam && r.tags.contains("Atmos") && r.tags.contains("WEB"), "\(r)")
 check("cam", Release("Movie 2024 HDCAM 1080p").cam && Release("Movie.2024.TS.x264").cam && !Release("Its.Camp.Lights.1080p").cam)
 check("quality labels", Release("Film").label == "Okänd" && Release("Film 2160p").label == "4K" && Release("Film HDCAM 1080p").label == "CAM" && Release("Film 720p").label == "720p")
+check("readable names", magnet("Show.S01E02.1080p.WEB-DL.DDP5.1.x264.mkv").readableName == "Show S01E02 1080p WEB-DL DDP5.1 x264", magnet("Show.S01E02.1080p.WEB-DL.DDP5.1.x264.mkv").readableName)
+check("readable names keep spaces", magnet("Mr. Robot (2015).mkv").readableName == "Mr. Robot (2015)")
 check("quality from source", Release("Film", quality: "4K").height == 2160)
 
 // Files

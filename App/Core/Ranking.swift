@@ -173,3 +173,21 @@ enum Magnet {
         return out
     }
 }
+
+extension Source {
+    /// The file name without dots, underscores and file type: easier to read in a list.
+    var readableName: String {
+        var text = name.split(separator: "\n").first.map(String.init) ?? name
+        text = text.split(separator: "/").last.map(String.init) ?? text
+        text = text.replacingOccurrences(of: "\\.(mkv|mp4|avi|m4v|mov|ts|webm)$", with: "", options: [.regularExpression, .caseInsensitive])
+        guard !text.contains(" ") else { return text }
+        let c = Array(text)
+        func digit(_ i: Int) -> Bool { c.indices.contains(i) && c[i].isNumber }
+        // A dot between two single digits belongs to the number, as in 5.1.
+        text = String(c.indices.map { i in
+            let number = digit(i - 1) && !digit(i - 2) && digit(i + 1) && !digit(i + 2)
+            return c[i] == "_" || (c[i] == "." && !number) ? " " : c[i]
+        })
+        return text.trimmingCharacters(in: .whitespaces)
+    }
+}
