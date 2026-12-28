@@ -54,8 +54,17 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     @Published var subtitles: [Track] = []
     @Published var audioID = -1
     @Published var subtitleID = -1
+    /// What the person asked for. VLC reports late, so the button follows this and not VLC.
+    @Published private(set) var wantsPlay = true
     let player: VLCMediaPlayer
     private var startAt: Double?
+    private var stream: Stream?
+    private var added: [URL] = []
+    private var speed = 1.0
+    private var lastTick = Date()
+    private var lastReopen = Date.distantPast
+    private var closed = false
+    private var restoring = false
 
     /// VLC counts backwards here: a lower number gives larger text.
     init(subtitleSize: Int) {
@@ -66,6 +75,7 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     }
 
     func open(_ stream: Stream, at position: Double?) {
+        self.stream = stream
         guard let url = Web.url(stream.url) else { phase = .failed; return }
         let media = VLCMedia(url: url)
         media.addOption(":network-caching=3000")
@@ -80,6 +90,8 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     }
 
     func close() {
+        closed = true
+        wantsPlay = false
         player.delegate = nil
         // Stopping can wait on the network, so it must not hold up the way back.
         let old = player
@@ -89,7 +101,54 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         }
     }
 
-    func toggle() { if player.isPlaying { player.pause() } else { player.play() } }
+    func toggle() { if wantsPlay { pause() } else { resume() } }
+    func pause() {
+        wantsPlay = false
+        player.pause()
+        if phase == .playing { phase = .paused }
+    }
+    func resume() {
+        guard !closed else { return }
+        wantsPlay = true
+        // A server often hangs up during a long pause. Then the file has to be opened again.
+        if player.state == .stopped || player.state == .ended || player.state == .error { return reopen() }
+        player.play()
+        if phase == .paused { phase = .playing }
+        let asked = Date()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            guard let self, self.wantsPlay, !self.closed, self.lastTick < asked, self.lastReopen < asked else { return }
+            self.reopen()
+        }
+    }
+    /// Opens the same file again and goes back to where it was.
+    private func reopen() {
+        guard let stream, !closed else { return }
+        lastReopen = Date()
+        restoring = true
+        phase = .loading
+        let old = player, position = time
+        DispatchQueue.global(qos: .userInitiated).async {
+            old.stop()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.closed else { return }
+                self.open(stream, at: position > 1 ? position : nil)
+                if !self.wantsPlay { self.phase = .paused }
+            }
+        }
+    }
+    /// Sound, subtitles and speed are forgotten when a file is opened again.
+    private func restore() {
+        guard restoring else { return }
+        restoring = false
+        let sound = audioID, text = subtitleID
+        for file in added { _ = player.addPlaybackSlave(file, type: .subtitle, enforce: true) }
+        if speed != 1 { player.rate = Float(speed) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, !self.closed else { return }
+            if sound >= 0 { self.pickAudio(sound) }
+            self.pickSubtitle(text)
+        }
+    }
     func seek(_ seconds: Double) {
         let goal = max(0, duration > 0 ? min(seconds, duration - 2) : seconds)
         player.time = VLCTime(int: Int32(goal * 1000))
@@ -97,8 +156,8 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     }
     func pickAudio(_ id: Int) { player.currentAudioTrackIndex = Int32(id); audioID = id }
     func pickSubtitle(_ id: Int) { player.currentVideoSubTitleIndex = Int32(id); subtitleID = id }
-    func addSubtitle(_ file: URL) { _ = player.addPlaybackSlave(file, type: .subtitle, enforce: true) }
-    func setSpeed(_ speed: Double) { player.rate = Float(speed) }
+    func addSubtitle(_ file: URL) { added.append(file); _ = player.addPlaybackSlave(file, type: .subtitle, enforce: true) }
+    func setSpeed(_ speed: Double) { self.speed = speed; player.rate = Float(speed) }
 
     func fetch(_ s: Subtitle) async throws {
         guard let url = Web.url(s.url) else { throw EngineError("Undertexten har en ogiltig adress") }
@@ -129,11 +188,14 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         let state = player.state
         DispatchQueue.main.async { [self] in
             switch state {
-            case .playing: phase = .playing
-            case .paused: phase = .paused
-            case .ended: phase = .ended
+            case .playing: if wantsPlay { phase = .playing } else if !closed { player.pause() }
+            case .paused: if !wantsPlay { phase = .paused }
+            case .ended:
+                // Far from the end it is the connection that broke, not the film that is over.
+                let broken = duration > 0 && duration - time > 60
+                if !broken { phase = .ended } else if Date().timeIntervalSince(lastReopen) > 20 { reopen() } else { phase = .failed }
             case .error: phase = .failed
-            case .esAdded: readTracks()
+            case .esAdded: if !restoring { readTracks() }
             default: break
             }
         }
@@ -143,15 +205,18 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         let now = Double(player.time.intValue) / 1000
         let length = Double(player.media?.length.intValue ?? 0) / 1000
         DispatchQueue.main.async { [self] in
+            guard !closed else { return }
+            lastTick = Date()
             if length > 0 { duration = length }
             if let start = startAt, duration > 0 {
                 startAt = nil
                 seek(start)
-                readTracks()
+                if restoring { restore() } else { readTracks() }
                 return
             }
             time = now
-            if phase == .loading { phase = .playing }
+            if restoring, startAt == nil { restore() }
+            if wantsPlay, phase == .loading || phase == .paused { phase = .playing }
         }
     }
 }
@@ -232,7 +297,11 @@ private struct VLCPlayerScreen: View {
             }
         }
         .onChange(of: model.time) { now in if abs(now - saved) > 15 { save() } }
-        .onChange(of: scene) { phase in if phase == .background { save(); if model.player.isPlaying { model.player.pause() } } }
+        .onChange(of: scene) { phase in if phase == .background { save(); if model.wantsPlay { model.pause() } } }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { note in
+            // A call or an alarm pauses the film.
+            if note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue, model.wantsPlay { model.pause() }
+        }
         .sheet(item: $panel) { TrackSheet(model: model, panel: $0, found: found, speed: $speed) }
     }
 
@@ -329,12 +398,12 @@ private struct VLCPlayerScreen: View {
                         control("backward.end.fill", "Förra avsnittet", previous != nil) { leave(.previous) }
                         control("gobackward.\(app.preferences.skip)", "Bakåt \(app.preferences.skip) sekunder") { model.seek(model.time - skip); showControls() }
                         Button { model.toggle(); showControls() } label: {
-                            Image(systemName: model.phase == .playing ? "pause.fill" : "play.fill").font(.title2.weight(.bold))
+                            Image(systemName: model.wantsPlay ? "pause.fill" : "play.fill").font(.title2.weight(.bold))
                                 .frame(maxWidth: .infinity, minHeight: 58)
                                 .background { Capsule().fill(Theme.accent).frame(maxWidth: 210) }
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain).accessibilityLabel(model.phase == .playing ? "Pausa" : "Spela")
+                        .buttonStyle(.plain).accessibilityLabel(model.wantsPlay ? "Pausa" : "Spela")
                         control("goforward.\(app.preferences.skip)", "Framåt \(app.preferences.skip) sekunder") { model.seek(model.time + skip); showControls() }
                         control("forward.end.fill", "Nästa avsnitt", next != nil) { leave(.next) }
                     }
