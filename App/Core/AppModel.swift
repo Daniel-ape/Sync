@@ -176,6 +176,15 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func traktTitles(_ catalog: TraktCatalog, page: Int = 1) async throws -> [Title] {
+        guard let client = try await traktClient() else { throw EngineError("Trakt är inte anslutet") }
+        return try await client.titles(catalog, page: page)
+    }
+    func traktLists() async throws -> [TraktCatalog] {
+        guard let client = try await traktClient() else { throw EngineError("Trakt är inte anslutet") }
+        return try await client.lists()
+    }
+
     /// Adds what Trakt knows to the library here. Nothing local is removed.
     func syncTrakt() async throws -> String {
         let owner = profile.id

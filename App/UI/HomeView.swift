@@ -3,7 +3,7 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject private var app: AppModel
     @State private var rows: [HomeRow] = []
-    @State private var trending: [(String, [Title])] = []
+    @State private var trakt: [HomeRow] = []
     @State private var error: String?
     @State private var resume: Target?
     @Environment(\.horizontalSizeClass) private var width
@@ -20,7 +20,7 @@ struct HomeView: View {
                     ContinueRow(heading: "Serier du tittar på", items: app.library.continueWatching.filter { $0.target.title.kind == .series }) { resume = $0 }
                     ContinueRow(heading: "Filmer du tittar på", items: app.library.continueWatching.filter { $0.target.title.kind == .movie }) { resume = $0 }
                     PosterRow(heading: "Min lista", titles: Array(app.library.watchlist.prefix(20)))
-                    ForEach(trending, id: \.0) { PosterRow(heading: $0.0, titles: $0.1) }
+                    ForEach(trakt) { PosterRow(heading: $0.shelf.name, titles: $0.titles, shelf: $0.shelf) }
                     ForEach(rows) { PosterRow(heading: $0.shelf.name, titles: $0.titles, shelf: $0.shelf) }
                     if rows.isEmpty {
                         if let error {
@@ -39,13 +39,13 @@ struct HomeView: View {
                 if width != .regular { Button(action: switchProfile) { ProfileMark(profile: app.profile, size: 36) }
                     .frame(width: 48, height: 48).padding(.trailing, 12).accessibilityLabel("Byt profil, \(app.profile.name)") }
             }
-            .refreshable { await load() }
+            .refreshable { await load(); await loadTrakt() }
             .navigationDestination(for: Title.self) { DetailView(start: $0) }
             .navigationDestination(for: Shelf.self) { ShelfView(shelf: $0) }
             .toolbar(.hidden, for: .navigationBar)
         }
         .task { if rows.isEmpty { await load() } }
-        .task(id: app.trakt?.clientID) { await loadTrending() }
+        .task(id: traktKey) { await loadTrakt() }
         .onChange(of: app.preferences.hiddenRows) { _ in Task { await load() } }
         .fullScreenCover(item: $resume) { SourcesView(target: $0, auto: app.preferences.autoPlay) }
     }
@@ -74,13 +74,20 @@ struct HomeView: View {
         .padding(.horizontal, 16)
     }
 
-    private func loadTrending() async {
-        guard let login = app.trakt else { trending = []; return }
-        let client = Trakt(login: login)
-        var new: [(String, [Title])] = []
-        if let shows = try? await client.trending(.series), !shows.isEmpty { new.append(("Serier alla tittar på nu", shows)) }
-        if let films = try? await client.trending(.movie), !films.isEmpty { new.append(("Filmer alla tittar på nu", films)) }
-        if !Task.isCancelled { trending = new }
+    private var traktKey: String { (app.trakt?.isConnected == true ? "on " : "off ") + app.profile.id + app.preferences.traktRows.map(\.path).joined() }
+
+    private func loadTrakt() async {
+        guard app.trakt?.isConnected == true else { trakt = []; return }
+        let wanted = app.preferences.traktRows
+        var done: [String: HomeRow] = [:]
+        for catalog in wanted {
+            do {
+                let titles = try await app.traktTitles(catalog)
+                if !titles.isEmpty { done[catalog.path] = HomeRow(shelf: Shelf(name: catalog.name, kind: catalog.kind ?? .movie, list: .popular, trakt: catalog), titles: Array(titles.prefix(30))) }
+            } catch { app.packages.add(log: "warn", "Trakt, \(catalog.name): \(error.localizedDescription)") }
+            if Task.isCancelled { return }
+        }
+        trakt = wanted.compactMap { done[$0.path] }
     }
 
     private func load() async {
@@ -123,7 +130,7 @@ struct HomeView: View {
 struct HomeRow: Identifiable {
     var shelf: Shelf
     var titles: [Title]
-    var id: String { shelf.name }
+    var id: String { shelf.trakt?.path ?? shelf.name }
 }
 
 /// iPad: one large title at a time. A tap opens it.

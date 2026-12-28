@@ -227,8 +227,23 @@ let sent = JSON(data: Data(tr.bodies.last!.utf8))
 check("trakt scrobble", tr.calls.last!.hasSuffix("/scrobble/stop") && sent["episode"]["number"].int == 2 && sent["show"]["ids"]["imdb"].string == "tt1")
 try await Trakt(login: login, http: tr.http).setWatched(s1e2, true)
 check("trakt history", JSON(data: Data(tr.bodies.last!.utf8))["shows"][0]["seasons"][0]["episodes"][0]["number"].int == 2)
-let trend = try await Trakt(login: login, http: Server { _ in (200, #"[{"watchers":5,"show":{"title":"S","year":2020,"ids":{"imdb":"tt7","tmdb":70}}},{"show":{"title":"none","ids":{}}}]"#) }.http).trending(.series)
-check("trakt trending", trend.map(\.id) == ["tt7"] && trend[0].tmdb == "70")
+let shows = TraktCatalog.standard[0], picks = TraktCatalog.standard[3]
+let trend = try await Trakt(login: login, http: Server { _ in (200, #"[{"watchers":5,"show":{"title":"S","year":2020,"ids":{"imdb":"tt7","tmdb":70}}},{"show":{"title":"none","ids":{}}}]"#) }.http).titles(shows)
+check("trakt trending", trend.map(\.id) == ["tt7"] && trend[0].tmdb == "70" && trend[0].kind == .series)
+let plain = try await Trakt(login: login, http: Server { _ in (200, #"[{"title":"F","year":2021,"ids":{"imdb":"tt8"}}]"#) }.http).titles(picks)
+let mixed = try await Trakt(login: login, http: Server { _ in (200, #"[{"type":"movie","movie":{"title":"F","ids":{"imdb":"tt8"}}},{"type":"show","show":{"title":"S","ids":{"imdb":"tt9"}}}]"#) }.http).titles(TraktCatalog(path: "lists/1/items/movie,show", name: "x"))
+let past = try await Trakt(login: login, http: tr.http).titles(picks, page: 2)
+check("trakt catalogs of every shape", plain.map(\.kind) == [.movie] && mixed.map(\.kind) == [.movie, .series] && past.isEmpty)
+let own = try await Trakt(login: login, http: Server { c in c.contains("likes") ? (200, #"[{"type":"list","list":{"name":"Gillad","ids":{"trakt":5}}},{"list":{"name":"Dubbel","ids":{"trakt":4}}}]"#) : (200, #"[{"name":"Min","ids":{"trakt":4}}]"#) }.http).lists()
+check("trakt lists", own.map(\.name) == ["Min", "Gillad"] && own[0].path == "lists/4/items/movie,show")
+let long = Server { c in
+    if c.contains("shows") { return (200, "[]") }
+    let page = c.contains("page=1&") ? 1 : c.contains("page=2&") ? 2 : 3
+    return (200, page == 3 ? "[]" : #"[{"movie":{"ids":{"imdb":"tt\#(page)"}}}]"#)
+}
+let everything = try await Trakt(login: login, http: long.http).watched()
+check("trakt reads every page", everything == ["tt1", "tt2"])
+check("trakt rows survive older settings", oldSettings.traktRows.count == 4)
 let waiting = try await Trakt(login: login, http: tr.http).poll(DeviceCode(code: "x", userCode: "y", page: "", interval: 5, expires: Date()))
 check("trakt waits for approval", waiting == nil)
 

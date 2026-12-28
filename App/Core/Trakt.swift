@@ -12,6 +12,30 @@ struct TraktLogin: Codable, Equatable {
 
 struct DeviceCode { var code: String; var userCode: String; var page: String; var interval: Double; var expires: Date }
 
+/// A list on Trakt that can be a row on Home.
+struct TraktCatalog: Codable, Hashable, Identifiable {
+    var path: String
+    var name: String
+    /// nil when the list mixes films and series.
+    var kind: Kind? = nil
+    var id: String { path }
+    var paged: Bool { !path.hasPrefix("recommendations") && path != "movies/boxoffice" }
+
+    static let standard = [
+        TraktCatalog(path: "shows/trending", name: "Serier alla tittar på nu", kind: .series),
+        TraktCatalog(path: "movies/trending", name: "Filmer alla tittar på nu", kind: .movie),
+        TraktCatalog(path: "recommendations/shows", name: "Serier för dig", kind: .series),
+        TraktCatalog(path: "recommendations/movies", name: "Filmer för dig", kind: .movie),
+        TraktCatalog(path: "shows/popular", name: "Populära serier på Trakt", kind: .series),
+        TraktCatalog(path: "movies/popular", name: "Populära filmer på Trakt", kind: .movie),
+        TraktCatalog(path: "shows/watched/weekly", name: "Mest sedda serier i veckan", kind: .series),
+        TraktCatalog(path: "movies/watched/weekly", name: "Mest sedda filmer i veckan", kind: .movie),
+        TraktCatalog(path: "shows/anticipated", name: "Efterlängtade serier", kind: .series),
+        TraktCatalog(path: "movies/anticipated", name: "Efterlängtade filmer", kind: .movie),
+        TraktCatalog(path: "movies/boxoffice", name: "Biotoppen", kind: .movie),
+    ]
+}
+
 struct Trakt {
     var login: TraktLogin
     var http = HTTP.live
@@ -68,8 +92,22 @@ struct Trakt {
 
     func user() async throws -> String { try await signed("GET", "/users/settings")["user"]["username"].string ?? "Ansluten" }
 
+    /// Trakt hands out long lists one page at a time, sometimes fewer than asked for. An empty page is the end.
+    private func pages(_ path: String, limit: Int) async throws -> [JSON] {
+        var all: [JSON] = [], last = Data()
+        for page in 1...200 {
+            let items = try await signed("GET", path + (path.contains("?") ? "&" : "?") + "page=\(page)&limit=\(limit)").array
+            let print = (try? JSONSerialization.data(withJSONObject: items.compactMap(\.raw), options: .sortedKeys)) ?? Data()
+            // The same page twice means there is only one.
+            if items.isEmpty || print == last { break }
+            last = print
+            all += items
+        }
+        return all
+    }
+
     func watchlist() async throws -> [(id: String, kind: Kind)] {
-        try await signed("GET", "/sync/watchlist?limit=200").array.compactMap { item in
+        try await pages("/sync/watchlist", limit: 100).compactMap { item in
             let kind: Kind = item["type"].string == "movie" ? .movie : .series
             guard let id = item[kind == .movie ? "movie" : "show"]["ids"]["imdb"].string, item["type"].string == "movie" || item["type"].string == "show" else { return nil }
             return (id, kind)
@@ -77,20 +115,20 @@ struct Trakt {
     }
 
     func watched() async throws -> Set<String> {
-        var keys = Set(try await signed("GET", "/sync/watched/movies").array.compactMap { $0["movie"]["ids"]["imdb"].string })
-        for show in try await signed("GET", "/sync/watched/shows").array {
+        var keys = Set(try await pages("/sync/watched/movies", limit: 250).compactMap { $0["movie"]["ids"]["imdb"].string })
+        for show in try await pages("/sync/watched/shows?extended=progress", limit: 100) {
             guard let id = show["show"]["ids"]["imdb"].string else { continue }
             for season in show["seasons"].array { for episode in season["episodes"].array { keys.insert(Target.key(id, season["number"].int, episode["number"].int)) } }
         }
         return keys
     }
 
-    /// Open to anyone with a Client ID.
-    func trending(_ kind: Kind) async throws -> [Title] {
-        let (json, status) = try await call("GET", "/\(kind == .movie ? "movies" : "shows")/trending?limit=30", signed: false)
-        guard status == 200 else { throw EngineError("Trakt svarade med fel \(status)") }
-        return json.array.compactMap { item in
-            let m = item[kind == .movie ? "movie" : "show"]
+    func titles(_ catalog: TraktCatalog, page: Int = 1, limit: Int = 40) async throws -> [Title] {
+        guard page == 1 || catalog.paged else { return [] }
+        return try await signed("GET", "/" + catalog.path + "?page=\(page)&limit=\(limit)").array.compactMap { item in
+            // Some lists hold the film itself, others wrap it with a count or a date.
+            let kind: Kind = item["movie"].raw != nil ? .movie : item["show"].raw != nil ? .series : catalog.kind ?? .movie
+            let wrapped = item[kind == .movie ? "movie" : "show"], m = wrapped.raw == nil ? item : wrapped
             guard let id = m["ids"]["imdb"].string, let name = m["title"].string else { return nil }
             var t = Title(id: id, kind: kind, name: name)
             t.year = m["year"].string
@@ -98,6 +136,17 @@ struct Trakt {
             t.poster = "https://images.metahub.space/poster/small/\(id)/img"
             t.background = "https://images.metahub.space/background/medium/\(id)/img"
             return t
+        }
+    }
+
+    /// The person's own lists, and lists by others that they have liked.
+    func lists() async throws -> [TraktCatalog] {
+        let mine = try await signed("GET", "/users/me/lists?page=1&limit=100").array
+        let liked = ((try? await signed("GET", "/users/likes/lists?page=1&limit=100"))?.array ?? []).map { $0["list"] }
+        var seen = Set<String>()
+        return (mine + liked).compactMap { list in
+            guard let id = list["ids"]["trakt"].string, let name = list["name"].string, seen.insert(id).inserted else { return nil }
+            return TraktCatalog(path: "lists/\(id)/items/movie,show", name: name)
         }
     }
 

@@ -231,6 +231,9 @@ private struct TraktView: View {
     @State private var id = ""
     @State private var secret = ""
     @State private var code: DeviceCode?
+    @State private var lists: [TraktCatalog] = []
+    @State private var loadingLists = false
+    @State private var listProblem: String?
     @State private var message = ""
     @State private var busy = false
 
@@ -241,6 +244,12 @@ private struct TraktView: View {
                     Button(busy ? "Synkar…" : "Synka nu") { run { message = try await app.syncTrakt() } }.disabled(busy)
                     Button("Koppla från", role: .destructive) { app.setTrakt(nil); message = "" }
                 } footer: { Text(message.isEmpty ? "Det du ser och lägger i listan skickas till Trakt automatiskt." : message) }
+                Section("Kataloger på Hem") { ForEach(TraktCatalog.standard) { row($0) } }
+                Section("Dina listor") {
+                    if loadingLists { ProgressView() }
+                    ForEach(lists) { row($0) }
+                    if !loadingLists && lists.isEmpty { Text(listProblem ?? "Du har inga egna eller gillade listor på Trakt.").foregroundStyle(Theme.dim) }
+                }
             } else if let code {
                 Section("Skriv koden på Trakt") {
                     Text(code.userCode).font(.system(.largeTitle, design: .monospaced).bold()).frame(maxWidth: .infinity).textSelection(.enabled)
@@ -258,6 +267,22 @@ private struct TraktView: View {
         }
         .navigationTitle("Trakt")
         .task(id: code?.code) { await wait() }
+        .task(id: app.trakt?.isConnected) { await loadLists() }
+    }
+
+    private func row(_ catalog: TraktCatalog) -> some View {
+        Toggle(isOn: Binding(get: { app.preferences.traktRows.contains { $0.path == catalog.path } }, set: { on in
+            var rows = app.preferences.traktRows.filter { $0.path != catalog.path }
+            if on { rows.append(catalog) }
+            app.preferences.traktRows = rows
+        })) { Text(catalog.name) }
+    }
+
+    private func loadLists() async {
+        guard app.trakt?.isConnected == true else { return }
+        loadingLists = true
+        do { lists = try await app.traktLists(); listProblem = nil } catch { listProblem = error.localizedDescription }
+        loadingLists = false
     }
 
     private func run(_ work: @escaping () async throws -> Void) {

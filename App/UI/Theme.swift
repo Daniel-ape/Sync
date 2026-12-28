@@ -79,6 +79,8 @@ struct Shelf: Hashable {
     var kind: Kind
     var list: Catalog.List
     var genre: String?
+    /// Set when the list comes from Trakt and not from the ordinary catalog.
+    var trakt: TraktCatalog? = nil
 }
 
 /// A whole catalog list, loaded further as you scroll.
@@ -89,6 +91,7 @@ struct ShelfView: View {
     @State private var titles: [Title] = []
     @State private var loading = false
     @State private var atEnd = false
+    @State private var page = 1
     @State private var error: String?
     var body: some View {
         ScrollView {
@@ -110,7 +113,9 @@ struct ShelfView: View {
         loading = true
         error = nil
         do {
-            let new = try await app.catalog.list(shelf.kind, shelf.list, genre: shelf.genre, skip: titles.count)
+            let new: [Title]
+            if let trakt = shelf.trakt { new = try await app.traktTitles(trakt, page: page); page += 1 }
+            else { new = try await app.catalog.list(shelf.kind, shelf.list, genre: shelf.genre, skip: titles.count) }
             let have = Set(titles.map(\.id)), fresh = new.filter { !have.contains($0.id) }
             titles += fresh
             atEnd = fresh.isEmpty
