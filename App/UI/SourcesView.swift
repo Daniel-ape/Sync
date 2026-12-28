@@ -116,7 +116,7 @@ private struct SourceList: View {
             let good = Ranking.order(finder.all, app.preferences).first.map { ($0.kind != "magnet" || !$0.cachedOn.isEmpty) && $0.release.height >= min(1080, app.preferences.maxHeight) } ?? false
             if good && Date().timeIntervalSince(started) > 4 { break }
         }
-        var last = "No sources found. Add packages in Settings, or search again later."
+        var last = "No sources found. Add more under Settings, or search again later."
         for source in Ranking.order(finder.all, app.preferences).prefix(6) {
             if Task.isCancelled || !auto { return }
             step = "Trying \(source.release.label) from \(source.provider)"
@@ -187,7 +187,11 @@ private struct SourceList: View {
     @ViewBuilder private var nothing: some View {
         let on = app.packages.packages.filter(\.enabled).count + app.addons.filter { $0.enabled && $0.streams }.count
         if on == 0 {
-            Message(icon: "shippingbox", heading: "No packages installed", text: "Add your vendor link in Settings, Packages. TorBox plays the files but does not find them.")
+            #if STORE
+            Message(icon: "puzzlepiece", heading: "No addons yet", text: "Add an addon that provides sources in Settings, Addons.")
+            #else
+            Message(icon: "shippingbox", heading: "No sources added", text: "Add an addon or a package in Settings. TorBox plays the files but does not find them.")
+            #endif
         } else if finder.all.isEmpty {
             Message(icon: "tray", heading: "No sources", text: "Below you can see what each source answered.")
         } else {

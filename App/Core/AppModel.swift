@@ -154,12 +154,14 @@ final class AppModel: ObservableObject {
         addons = backup.addons
         store(addons, "addons")
         var missing = 0
+        #if !STORE
         for link in backup.packages {
             do { _ = try await packages.add(link: link) } catch {
                 missing += 1
                 packages.add(log: "error", "\(link): \(error.localizedDescription)")
             }
         }
+        #endif
         return "\(backup.people.count) profiles restored" + (missing > 0 ? ". \(missing) packages could not be downloaded, see the log." : ".")
     }
 

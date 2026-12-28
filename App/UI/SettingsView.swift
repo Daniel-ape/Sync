@@ -26,7 +26,9 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                 }
                 Section("Sources") {
+                    #if !STORE
                     go("Packages", "shippingbox.fill", count(store.packages.filter(\.enabled).count), on: store.packages.contains { $0.enabled }) { PackagesView() }
+                    #endif
                     go("Addons", "puzzlepiece.fill", count(app.addons.filter(\.enabled).count), on: app.addons.contains { $0.enabled }) { AddonsView() }
                     go("Filters and sorting", "line.3.horizontal.decrease", app.preferences.maxHeight == 2160 ? "Up to 4K" : "Up to \(app.preferences.maxHeight)p") { SourceSettings() }
                 }
@@ -207,7 +209,7 @@ private struct BackupView: View {
                 Button(file == nil ? "Create backup" : "Create a new backup") {
                     do { file = try app.makeBackup(); message = "" } catch { message = error.localizedDescription }
                 }
-            } footer: { Text("Profiles, lists, history, settings, addons and package links. Keys and sign-ins are not included. Links to addons and packages may contain your own keys, so don't share the file.") }
+            } footer: { Text("Profiles, lists, history, settings, and addon links. Keys and sign-ins are not included. Links may contain your own keys, so don't share the file.") }
             Section {
                 Button(busy ? "Restoring…" : "Restore from file") { choosing = true }.disabled(busy)
             } footer: { Text(message) }
@@ -340,6 +342,7 @@ struct TraktView: View {
     }
 }
 
+#if !STORE
 struct PackagesView: View {
     @EnvironmentObject private var store: PackageStore
     @State private var link = ""
@@ -435,6 +438,7 @@ private struct PackageAccountView: View {
         .navigationTitle(account.name)
     }
 }
+#endif
 
 private struct AddonsView: View {
     @EnvironmentObject private var app: AppModel

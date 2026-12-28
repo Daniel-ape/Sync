@@ -15,6 +15,7 @@ targets:
       - App/Core
       - App/UI
       - App/Assets.xcassets
+      - App/PrivacyInfo.xcprivacy
       - path: App/Resources
         buildPhase: resources
     dependencies:
@@ -22,8 +23,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.spola.ios
-        MARKETING_VERSION: "2.0"
-        CURRENT_PROJECT_VERSION: "25"
+        MARKETING_VERSION: "2.1"
+        CURRENT_PROJECT_VERSION: "26"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -31,6 +32,44 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Sync
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        LSApplicationQueriesSchemes: [infuse, vlc-x-callback, outplayer]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+  # The edition meant for the App Store: addons only, nothing that runs code from outside.
+  SyncStore:
+    type: application
+    platform: iOS
+    scheme: {}
+    sources:
+      - path: App/Core
+        excludes: [PackageStore.swift, PackageRuntime.swift]
+      - path: App/Store
+        excludes: [Info.plist]
+      - App/UI
+      - App/Assets.xcassets
+      - App/PrivacyInfo.xcprivacy
+    dependencies:
+      - package: VLCKitSPM
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.sync.addons
+        MARKETING_VERSION: "2.1"
+        CURRENT_PROJECT_VERSION: "26"
+        SWIFT_VERSION: "5.0"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: STORE
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: App/Store/Info.plist
+      properties:
+        CFBundleDisplayName: Sync Addons
+        ITSAppUsesNonExemptEncryption: false
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
