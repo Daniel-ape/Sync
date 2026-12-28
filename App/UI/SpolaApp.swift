@@ -34,14 +34,23 @@ struct RootView: View {
     var body: some View {
         Group {
             if let demo { DemoView(screen: demo) } else if choosing ?? (app.profiles.count > 1) { ProfileScreen { choosing = false } }
-            else { tabs.id(app.profile.id) }
+            else { tabs.id(app.profile.id).onAppear { tab = Page(rawValue: app.preferences.startPage) ?? .home } }
         }
         .alert(app.notice ?? "", isPresented: Binding(get: { app.notice != nil }, set: { if !$0 { app.notice = nil } })) { Button("OK") {} }
     }
 
     @ViewBuilder private var tabs: some View {
         if width == .regular {
-            page(tab).safeAreaInset(edge: .top, spacing: 0) { Dock(tab: $tab) { choosing = true } }
+            // Home runs under the dock. The others have titles and search fields, which must stay clear of it.
+            if tab == .home {
+                page(tab).overlay(alignment: .top) { Dock(tab: $tab) { choosing = true } }
+            } else {
+                VStack(spacing: 0) {
+                    Dock(tab: $tab) { choosing = true }
+                    page(tab)
+                }
+                .background(Theme.ink)
+            }
         } else {
             TabView(selection: Binding(get: { tab == .watching ? .home : tab }, set: { tab = $0 })) {
                 ForEach(Page.allCases.filter { $0 != .watching }) { p in page(p).tabItem { Label(p.name, systemImage: p.icon) }.tag(p) }
@@ -133,7 +142,7 @@ struct WatchingView: View {
             }
             .background(Theme.ink).navigationTitle("Tittar på")
         }
-        .fullScreenCover(item: $resume) { SourcesView(target: $0, auto: true) }
+        .fullScreenCover(item: $resume) { SourcesView(target: $0, auto: app.preferences.autoPlay) }
     }
 }
 
@@ -151,7 +160,7 @@ private struct DemoView: View {
         case "ipad": DockPreview()
         case "explore": ExploreView()
         case "profiles": ProfileScreen {}
-        case "cloud": CloudView()
+        case "cloud": VStack(spacing: 0) { Dock(tab: .constant(.cloud)) {}; CloudView() }
         case "toplist": NavigationStack { ShelfView(shelf: Shelf(name: "Populära serier med bäst betyg", kind: .series, list: .rated)) }
         case "settings": SettingsView()
         case "packages": NavigationStack { PackagesView() }
@@ -162,5 +171,5 @@ private struct DemoView: View {
 
 private struct DockPreview: View {
     @State private var tab = Page.home
-    var body: some View { HomeView(openSettings: {}).safeAreaInset(edge: .top, spacing: 0) { Dock(tab: $tab) {} } }
+    var body: some View { HomeView(openSettings: {}).overlay(alignment: .top) { Dock(tab: $tab) {} } }
 }

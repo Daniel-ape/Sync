@@ -42,6 +42,7 @@ struct Title: Codable, Hashable, Identifiable {
     var episodes: [Episode] = []
 
     var firstYear: Int? { year.flatMap { Int($0.prefix(4)) } }
+    var minutes: Int? { runtime.flatMap { Int($0.prefix { $0.isNumber }) } }
     var seasons: [Int] {
         let all = Set(episodes.map(\.season))
         return all.filter { $0 > 0 }.sorted() + (all.contains(0) ? [0] : [])

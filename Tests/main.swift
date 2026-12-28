@@ -73,6 +73,19 @@ check("only ready", Ranking.order([big, ready], p).map(\.name) == ["Show 1080p"]
 p = Preferences(); p.maxHeight = 1080
 check("quality limit", Ranking.order([big, magnet("Show 720p")], p).first?.name == "Show 720p")
 
+p = Preferences(); p.sortBy = "small"
+var tiny = magnet("Show 480p"); tiny.size = 1; var huge = magnet("Show 4k HDR x265"); huge.size = 9
+check("smallest first", Ranking.order([huge, tiny], p).first?.size == 1)
+p.sortBy = "seeders"; tiny.seeders = 2; huge.seeders = 50
+check("most seeders first, ready still on top", Ranking.order([tiny, huge, ready], p).map(\.name) == ["Show 1080p", "Show 4k HDR x265", "Show 480p"])
+p = Preferences(); p.hideHDR = true; p.minHeight = 720
+check("hide HDR and low quality", Ranking.order([huge, tiny, ready], p).map(\.name) == ["Show 1080p"])
+let oldSettings = try JSONDecoder().decode(Preferences.self, from: Data(#"{"maxHeight":1080,"hideCam":false,"subtitleLanguage":"fin"}"#.utf8))
+check("older settings survive", oldSettings.maxHeight == 1080 && !oldSettings.hideCam && oldSettings.subtitleLanguage == "fin" && oldSettings.skip == 10 && !oldSettings.autoPlay)
+huge.size = 7_500_000_000
+check("bitrate", Int(huge.bitrate(minutes: 100)!.rounded()) == 10 && huge.bitrate(minutes: nil) == nil)
+check("track language", Language.matches("Track 2 - [Swedish]", "swe") && !Language.matches("Track 1 - [English]", "swe"))
+
 // Debrid
 func client(_ s: Service, _ server: Server) -> Debrid { Debrid(service: s, key: "KEY", http: server.http, pause: { _ in }) }
 var polls = 0

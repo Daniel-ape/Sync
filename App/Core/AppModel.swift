@@ -127,6 +127,12 @@ final class AppModel: ObservableObject {
         return "\(backup.people.count) profiler återställda" + (missing > 0 ? ". \(missing) paket gick inte att hämta, se loggen." : ".")
     }
 
+    func clearHistory() {
+        library.watched = []
+        library.progress = [:]
+        saveLibrary()
+    }
+
     func forget(_ title: Title) {
         library.forget(title.id)
         saveLibrary()

@@ -20,14 +20,12 @@ struct SettingsView: View {
                 Section("Synk") {
                     NavigationLink { TraktView() } label: { line("Trakt", "arrow.triangle.2.circlepath", app.trakt?.isConnected == true ? app.trakt?.user ?? "Ansluten" : "Inte ansluten") }
                 }
-                Section("Uppspelning") {
-                    Picker("Högsta kvalitet", selection: $app.preferences.maxHeight) { Text("4K").tag(2160); Text("1080p").tag(1080); Text("720p").tag(720) }
-                    Picker("Största fil", selection: $app.preferences.maxGB) { Text("Ingen gräns").tag(0); ForEach([5, 10, 20, 40, 80], id: \.self) { Text("\($0) GB").tag($0) } }
-                    Toggle("Dölj biokopior", isOn: $app.preferences.hideCam)
-                    Toggle("Visa bara källor som är klara", isOn: $app.preferences.onlyCached)
-                    Toggle("Spela nästa avsnitt automatiskt", isOn: $app.preferences.autoNext)
-                    Picker("Undertexter först på", selection: $app.preferences.subtitleLanguage) { Text("Svenska").tag("swe"); Text("Finska").tag("fin"); Text("Engelska").tag("eng"); Text("Norska").tag("nor"); Text("Danska").tag("dan") }
-                    Picker("Spelare", selection: $app.preferences.externalPlayer) { Text("Inbyggd").tag("none"); ForEach(ExternalPlayer.allCases) { Text($0.name).tag($0.rawValue) } }
+                Section("Anpassa") {
+                    NavigationLink { PlaybackSettings() } label: { line("Uppspelning", "play.circle.fill", app.preferences.autoPlay ? "Startar direkt" : "Visar källor") }
+                    NavigationLink { SourceSettings() } label: { line("Filter och sortering", "line.3.horizontal.decrease.circle.fill", app.preferences.maxHeight == 2160 ? "Upp till 4K" : "Upp till \(app.preferences.maxHeight)p") }
+                    NavigationLink { SubtitleSettings() } label: { line("Undertexter och ljud", "captions.bubble.fill", Language.all.first { $0.0 == app.preferences.subtitleLanguage }?.1 ?? "") }
+                    NavigationLink { LookSettings() } label: { line("Utseende och startsida", "paintbrush.fill", "") }
+                    NavigationLink { StorageSettings() } label: { line("Lagring och historik", "internaldrive.fill", "") }
                 }
                 Section {
                     NavigationLink { BackupView() } label: { Label("Säkerhetskopia", systemImage: "externaldrive.fill") }
@@ -44,6 +42,110 @@ struct SettingsView: View {
 
     private func line(_ name: String, _ icon: String, _ value: String) -> some View {
         HStack { Label(name, systemImage: icon); Spacer(); Text(value).foregroundStyle(Theme.dim).lineLimit(1) }
+    }
+}
+
+private struct PlaybackSettings: View {
+    @EnvironmentObject private var app: AppModel
+    var body: some View {
+        Form {
+            Section {
+                Picker("När du trycker Spela", selection: $app.preferences.autoPlay) { Text("Visa källor").tag(false); Text("Starta bästa källan").tag(true) }
+                Toggle("Fortsätt där du slutade", isOn: $app.preferences.resume)
+                Toggle("Spela nästa avsnitt automatiskt", isOn: $app.preferences.autoNext)
+            }
+            Section {
+                Picker("Hoppa framåt och bakåt", selection: $app.preferences.skip) { ForEach([10, 15, 30, 60], id: \.self) { Text("\($0) sekunder").tag($0) } }
+                Picker("Hastighet", selection: $app.preferences.speed) { ForEach(PlaybackSpeed.all, id: \.self) { Text(PlaybackSpeed.label($0)).tag($0) } }
+                Picker("Spelare", selection: $app.preferences.externalPlayer) { Text("Inbyggd").tag("none"); ForEach(ExternalPlayer.allCases) { Text($0.name).tag($0.rawValue) } }
+            } footer: { Text("Externa spelare måste vara installerade. Då sparas inte var du slutade.") }
+        }
+        .navigationTitle("Uppspelning")
+    }
+}
+
+private struct SourceSettings: View {
+    @EnvironmentObject private var app: AppModel
+    var body: some View {
+        Form {
+            Section("Sortering") {
+                Picker("Visa först", selection: $app.preferences.sortBy) { Text("Bäst kvalitet").tag("best"); Text("Störst fil").tag("large"); Text("Minst fil").tag("small"); Text("Flest seeders").tag("seeders") }
+            }
+            Section("Kvalitet") {
+                Picker("Högsta", selection: $app.preferences.maxHeight) { Text("4K").tag(2160); Text("1080p").tag(1080); Text("720p").tag(720) }
+                Picker("Lägsta", selection: $app.preferences.minHeight) { Text("Alla").tag(0); Text("720p").tag(720); Text("1080p").tag(1080) }
+                Picker("Största fil", selection: $app.preferences.maxGB) { Text("Ingen gräns").tag(0); ForEach([2, 5, 10, 20, 40, 80], id: \.self) { Text("\($0) GB").tag($0) } }
+            }
+            Section("Dölj") {
+                Toggle("Biokopior", isOn: $app.preferences.hideCam)
+                Toggle("HDR och Dolby Vision", isOn: $app.preferences.hideHDR)
+                Toggle("HEVC (x265)", isOn: $app.preferences.hideHEVC)
+                Toggle("Källor som inte är klara", isOn: $app.preferences.onlyCached)
+            }
+        }
+        .navigationTitle("Filter och sortering")
+    }
+}
+
+private struct SubtitleSettings: View {
+    @EnvironmentObject private var app: AppModel
+    var body: some View {
+        Form {
+            Section("Undertexter") {
+                Toggle("Slå på automatiskt", isOn: $app.preferences.autoSubtitles)
+                Picker("Språk", selection: $app.preferences.subtitleLanguage) { ForEach(Language.all, id: \.0) { Text($0.1).tag($0.0) } }
+                Picker("Storlek", selection: $app.preferences.subtitleSize) { Text("Liten").tag(20); Text("Normal").tag(16); Text("Stor").tag(12); Text("Mycket stor").tag(9) }
+            }
+            Section("Ljud") {
+                Picker("Språk", selection: $app.preferences.audioLanguage) { Text("Filens eget val").tag(""); ForEach(Language.all, id: \.0) { Text($0.1).tag($0.0) } }
+            }
+        }
+        .navigationTitle("Undertexter och ljud")
+    }
+}
+
+private struct LookSettings: View {
+    @EnvironmentObject private var app: AppModel
+    private let rows = Shelf.home(year: "").map(\.name)
+    var body: some View {
+        Form {
+            Section {
+                Picker("Affischer", selection: $app.preferences.posterSize) { Text("Små").tag("small"); Text("Mellan").tag("medium"); Text("Stora").tag("large") }
+                Picker("Öppna appen på", selection: $app.preferences.startPage) { ForEach(Page.allCases) { Text($0.name).tag($0.rawValue) } }
+            }
+            Section("Rader på Hem") {
+                ForEach(rows, id: \.self) { name in
+                    Toggle(isOn: Binding(get: { !app.preferences.hiddenRows.contains(name) }, set: { show(name, $0) })) { Text(name) }
+                }
+            }
+        }
+        .navigationTitle("Utseende och startsida")
+    }
+    private func show(_ name: String, _ on: Bool) {
+        var hidden = app.preferences.hiddenRows.filter { $0 != name }
+        if !on { hidden.append(name) }
+        app.preferences.hiddenRows = hidden
+    }
+}
+
+private struct StorageSettings: View {
+    @EnvironmentObject private var app: AppModel
+    @State private var used = URLCache.shared.currentDiskUsage
+    @State private var asking = false
+    var body: some View {
+        Form {
+            Section {
+                HStack { Text("Sparade bilder"); Spacer(); Text(ByteCountFormatter.string(fromByteCount: Int64(used), countStyle: .file)).foregroundStyle(Theme.dim) }
+                Button("Rensa bilder") { URLCache.shared.removeAllCachedResponses(); used = 0 }
+            }
+            Section {
+                Button("Rensa historiken för \(app.profile.name)", role: .destructive) { asking = true }
+            } footer: { Text("Min lista behålls. Trakt ändras inte.") }
+        }
+        .navigationTitle("Lagring och historik")
+        .confirmationDialog("Rensa allt du sett och påbörjat?", isPresented: $asking, titleVisibility: .visible) {
+            Button("Rensa", role: .destructive) { app.clearHistory() }
+        } message: { Text("Det går inte att ångra.") }
     }
 }
 

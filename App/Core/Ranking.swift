@@ -37,24 +37,74 @@ struct Release: Equatable {
 }
 
 struct Preferences: Codable, Equatable {
+    // Sources
     var maxHeight = 2160
+    var minHeight = 0
     var maxGB = 0
     var hideCam = true
+    var hideHDR = false
+    var hideHEVC = false
     var onlyCached = false
+    var sortBy = "best"
+    // Playback
+    var autoPlay = false
     var autoNext = true
-    var subtitleLanguage = "swe"
+    var resume = true
+    var skip = 10
+    var speed = 1.0
+    var audioLanguage = ""
     var externalPlayer = "none"
+    // Subtitles
+    var subtitleLanguage = "swe"
+    var autoSubtitles = true
+    var subtitleSize = 16
+    // Look
+    var posterSize = "medium"
+    var startPage = "home"
+    var hiddenRows: [String] = []
+
+    init() {}
+
+    /// Settings saved by an older version lack the newer ones. Those keep their defaults.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func read<T: Decodable>(_ key: CodingKeys, _ value: inout T) { if let v = try? c.decode(T.self, forKey: key) { value = v } }
+        read(.maxHeight, &maxHeight); read(.minHeight, &minHeight); read(.maxGB, &maxGB); read(.hideCam, &hideCam); read(.hideHDR, &hideHDR)
+        read(.hideHEVC, &hideHEVC); read(.onlyCached, &onlyCached); read(.sortBy, &sortBy); read(.autoPlay, &autoPlay); read(.autoNext, &autoNext)
+        read(.resume, &resume); read(.skip, &skip); read(.speed, &speed); read(.audioLanguage, &audioLanguage); read(.externalPlayer, &externalPlayer)
+        read(.subtitleLanguage, &subtitleLanguage); read(.autoSubtitles, &autoSubtitles); read(.subtitleSize, &subtitleSize)
+        read(.posterSize, &posterSize); read(.startPage, &startPage); read(.hiddenRows, &hiddenRows)
+    }
+}
+
+enum Language {
+    static let all = [("swe", "Svenska"), ("fin", "Finska"), ("eng", "Engelska"), ("nor", "Norska"), ("dan", "Danska"), ("deu", "Tyska"), ("fra", "Franska"), ("spa", "Spanska")]
+    private static let words = ["swe": ["swedish", "svenska"], "fin": ["finnish", "suomi", "finska"], "eng": ["english", "engelska"], "nor": ["norwegian", "norsk"], "dan": ["danish", "dansk"],
+                                "deu": ["german", "deutsch"], "fra": ["french", "français"], "spa": ["spanish", "español"]]
+    /// Does a track name inside a file, such as "Track 2 - [Swedish]", speak this language?
+    static func matches(_ track: String, _ code: String) -> Bool {
+        let name = track.lowercased()
+        return (words[code] ?? []).contains { name.contains($0) }
+    }
 }
 
 enum Ranking {
     static func order(_ sources: [Source], _ p: Preferences) -> [Source] {
         visible(sources, p).map { ($0, score($0, p)) }.sorted {
-            $0.1 != $1.1 ? $0.1 > $1.1 : ($0.0.size ?? 0) > ($1.0.size ?? 0)
+            let ready = ($0.0.isReady, $1.0.isReady)
+            if p.sortBy != "best" && ready.0 != ready.1 { return ready.0 }
+            if p.sortBy == "seeders", ($0.0.seeders ?? 0) != ($1.0.seeders ?? 0) { return ($0.0.seeders ?? 0) > ($1.0.seeders ?? 0) }
+            if p.sortBy == "small" { return ($0.0.size ?? .infinity) < ($1.0.size ?? .infinity) }
+            return p.sortBy == "best" && $0.1 != $1.1 ? $0.1 > $1.1 : ($0.0.size ?? 0) > ($1.0.size ?? 0)
         }.map(\.0)
     }
     static func visible(_ sources: [Source], _ p: Preferences) -> [Source] {
         sources.filter { s in
-            if p.hideCam && s.release.cam { return false }
+            let r = s.release
+            if p.hideCam && r.cam { return false }
+            if p.hideHDR && (r.hdr || r.dolbyVision) { return false }
+            if p.hideHEVC && r.hevc { return false }
+            if p.minHeight > 0 && r.height > 0 && r.height < p.minHeight { return false }
             if p.onlyCached && s.kind == "magnet" && s.cachedOn.isEmpty { return false }
             if p.maxGB > 0, let size = s.size, size > Double(p.maxGB) * 1_073_741_824 { return false }
             return true
@@ -63,7 +113,7 @@ enum Ranking {
     static func score(_ s: Source, _ p: Preferences) -> Int {
         let r = s.release
         // Ready to play beats everything, then the best picture inside the chosen limit.
-        var n = s.kind != "magnet" || !s.cachedOn.isEmpty ? 10_000 : 0
+        var n = s.isReady ? 10_000 : 0
         n += r.height <= p.maxHeight ? r.height : -r.height
         if r.hdr || r.dolbyVision { n += 40 }
         if r.remux { n += 20 }

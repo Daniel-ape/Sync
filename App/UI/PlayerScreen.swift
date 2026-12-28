@@ -5,6 +5,7 @@ import VLCKitSPM
 enum PlayerResult { case closed, next, failed(String) }
 
 struct PlayerScreen: View {
+    @EnvironmentObject private var app: AppModel
     let stream: Stream
     let native: Bool
     let target: Target
@@ -15,7 +16,7 @@ struct PlayerScreen: View {
     var body: some View {
         Group {
             if native { NativePlayerScreen(stream: stream, target: target, full: full, finish: finish) }
-            else { VLCPlayerScreen(stream: stream, target: target, full: full, next: next, finish: finish) }
+            else { VLCPlayerScreen(stream: stream, target: target, full: full, next: next, subtitleSize: app.preferences.subtitleSize, finish: finish) }
         }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
@@ -52,8 +53,14 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     @Published var subtitles: [Track] = []
     @Published var audioID = -1
     @Published var subtitleID = -1
-    let player = VLCMediaPlayer()
+    let player: VLCMediaPlayer
     private var startAt: Double?
+
+    /// VLC counts backwards here: a lower number gives larger text.
+    init(subtitleSize: Int) {
+        player = VLCMediaPlayer(options: ["--freetype-rel-fontsize=\(subtitleSize)"])
+        super.init()
+    }
 
     func open(_ stream: Stream, at position: Double?) {
         guard let url = Web.url(stream.url) else { phase = .failed; return }
@@ -84,6 +91,17 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     func pickAudio(_ id: Int) { player.currentAudioTrackIndex = Int32(id); audioID = id }
     func pickSubtitle(_ id: Int) { player.currentVideoSubTitleIndex = Int32(id); subtitleID = id }
     func addSubtitle(_ file: URL) { _ = player.addPlaybackSlave(file, type: .subtitle, enforce: true) }
+    func setSpeed(_ speed: Double) { player.rate = Float(speed) }
+
+    func fetch(_ s: Subtitle) async throws {
+        guard let url = Web.url(s.url) else { throw EngineError("Undertexten har en ogiltig adress") }
+        let (data, response) = try await URLSession.shared.data(from: url)
+        guard (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else { throw EngineError("Undertexten gick inte att hämta") }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(s.lang)-\(UUID().uuidString.prefix(6)).srt")
+        try data.write(to: file)
+        await MainActor.run { addSubtitle(file) }
+    }
+
     func shiftSubtitles(_ seconds: Double) { player.currentVideoSubTitleDelay += Int(seconds * 1_000_000) }
     var subtitleShift: Double { Double(player.currentVideoSubTitleDelay) / 1_000_000 }
 
@@ -145,7 +163,7 @@ private struct VLCSurface: UIViewRepresentable {
 private struct VLCPlayerScreen: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.scenePhase) private var scene
-    @StateObject private var model = VLCModel()
+    @StateObject private var model: VLCModel
     let stream: Stream
     let target: Target
     let full: Title
@@ -159,6 +177,18 @@ private struct VLCPlayerScreen: View {
     @State private var hide: Task<Void, Never>?
     @State private var saved = 0.0
     @State private var ended = false
+    @State private var speed = 1.0
+    @State private var prepared = false
+
+    init(stream: Stream, target: Target, full: Title, next: Target?, subtitleSize: Int, finish: @escaping (PlayerResult) -> Void) {
+        _model = StateObject(wrappedValue: VLCModel(subtitleSize: subtitleSize))
+        self.stream = stream
+        self.target = target
+        self.full = full
+        self.next = next
+        self.finish = finish
+    }
+    private var skip: Double { Double(app.preferences.skip) }
 
     private var nearEnd: Bool { next != nil && model.duration > 300 && model.duration - model.time < 40 }
 
@@ -177,10 +207,12 @@ private struct VLCPlayerScreen: View {
         }
         .foregroundStyle(.white)
         .onAppear {
-            model.open(stream, at: app.library.resumePoint(target))
+            speed = app.preferences.speed
+            model.open(stream, at: app.preferences.resume ? app.library.resumePoint(target) : nil)
             showControls()
         }
         .task { found = await app.subtitles(target) }
+        .task(id: model.phase == .playing) { if model.phase == .playing { await prepare() } }
         .onChange(of: model.phase) { phase in
             switch phase {
             case .playing: app.scrobble(.start, target, position: model.time, duration: model.duration)
@@ -192,7 +224,25 @@ private struct VLCPlayerScreen: View {
         }
         .onChange(of: model.time) { now in if abs(now - saved) > 15 { save() } }
         .onChange(of: scene) { phase in if phase == .background { save(); if model.player.isPlaying { model.player.pause() } } }
-        .sheet(isPresented: $tracks) { TrackSheet(model: model, found: found) }
+        .sheet(isPresented: $tracks) { TrackSheet(model: model, found: found, speed: $speed) }
+    }
+
+    /// Once the picture is running: chosen speed, sound and subtitles.
+    private func prepare() async {
+        guard !prepared else { return }
+        if speed != 1 { model.setSpeed(speed) }
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        guard !Task.isCancelled else { return }
+        prepared = true
+        model.readTracks()
+        let p = app.preferences
+        if !p.audioLanguage.isEmpty, let t = model.audio.first(where: { Language.matches($0.name, p.audioLanguage) }) { model.pickAudio(t.id) }
+        guard p.autoSubtitles else { return }
+        if let t = model.subtitles.first(where: { Language.matches($0.name, p.subtitleLanguage) }) { return model.pickSubtitle(t.id) }
+        for _ in 0..<10 where found.isEmpty { try? await Task.sleep(nanoseconds: 500_000_000) }
+        if let s = found.first(where: { $0.lang == p.subtitleLanguage }) {
+            do { try await model.fetch(s) } catch { app.packages.add(log: "warn", "Undertexter: \(error.localizedDescription)") }
+        }
     }
 
     private func save() {
@@ -226,7 +276,7 @@ private struct VLCPlayerScreen: View {
 
     private var gestures: some View {
         HStack(spacing: 0) {
-            ForEach([-10.0, 10.0], id: \.self) { step in
+            ForEach([-skip, skip], id: \.self) { step in
                 Color.clear.contentShape(Rectangle())
                     .onTapGesture(count: 2) { model.seek(model.time + step); showControls() }
                     .onTapGesture { if controls { withAnimation { controls = false } } else { showControls() } }
@@ -257,9 +307,9 @@ private struct VLCPlayerScreen: View {
                 }
                 Spacer()
                 HStack(spacing: 56) {
-                    button("gobackward.10", "Bakåt 10 sekunder", 30) { model.seek(model.time - 10); showControls() }
+                    button("gobackward.\(app.preferences.skip)", "Bakåt \(app.preferences.skip) sekunder", 30) { model.seek(model.time - skip); showControls() }
                     button(model.phase == .playing ? "pause.fill" : "play.fill", model.phase == .playing ? "Pausa" : "Spela", 44) { model.toggle(); showControls() }
-                    button("goforward.10", "Framåt 10 sekunder", 30) { model.seek(model.time + 10); showControls() }
+                    button("goforward.\(app.preferences.skip)", "Framåt \(app.preferences.skip) sekunder", 30) { model.seek(model.time + skip); showControls() }
                 }
                 Spacer()
                 HStack(spacing: 12) {
@@ -290,6 +340,7 @@ private struct TrackSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var model: VLCModel
     let found: [Subtitle]
+    @Binding var speed: Double
     @State private var loading: String?
     @State private var error: String?
     @State private var shift = 0.0
@@ -301,6 +352,9 @@ private struct TrackSheet: View {
                 Section("Undertexter i filen") {
                     row("Av", model.subtitleID < 0) { model.pickSubtitle(-1) }
                     ForEach(model.subtitles) { t in row(t.name, model.subtitleID == t.id) { model.pickSubtitle(t.id) } }
+                }
+                Section("Hastighet") {
+                    Picker("Hastighet", selection: $speed) { ForEach(PlaybackSpeed.all, id: \.self) { Text(PlaybackSpeed.label($0)).tag($0) } }
                 }
                 Section("Synk") {
                     Stepper(String(format: "Fördröjning %+.1f s", shift), onIncrement: { change(0.5) }, onDecrement: { change(-0.5) })
@@ -329,6 +383,7 @@ private struct TrackSheet: View {
         }
         .preferredColorScheme(.dark)
         .onAppear { shift = model.subtitleShift }
+        .onChange(of: speed) { model.setSpeed($0) }
     }
 
     private func change(_ by: Double) { model.shiftSubtitles(by); shift += by }
@@ -338,21 +393,18 @@ private struct TrackSheet: View {
     }
 
     private func download(_ s: Subtitle) {
-        guard let url = Web.url(s.url) else { return }
         loading = s.id
         error = nil
         Task {
-            defer { loading = nil }
-            do {
-                let (data, response) = try await URLSession.shared.data(from: url)
-                guard (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else { throw EngineError("Undertexten gick inte att hämta") }
-                let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(s.lang)-\(UUID().uuidString.prefix(6)).srt")
-                try data.write(to: file)
-                model.addSubtitle(file)
-                dismiss()
-            } catch { self.error = error.localizedDescription }
+            do { try await model.fetch(s); dismiss() } catch { self.error = error.localizedDescription }
+            loading = nil
         }
     }
+}
+
+enum PlaybackSpeed {
+    static let all = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
+    static func label(_ s: Double) -> String { s == 1 ? "Normal" : String(format: "%gx", s).replacingOccurrences(of: ".", with: ",") }
 }
 
 /// Apple's player: only MP4 and HLS, but with AirPlay and picture in picture.

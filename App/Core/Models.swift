@@ -91,6 +91,12 @@ struct Source: Codable, Identifiable, Equatable {
 
     var id: String { provider + url }
     var cachedOn: [Service] { cached ?? [] }
+    var isReady: Bool { kind != "magnet" || !cachedOn.isEmpty }
+    /// Average speed the connection needs, from size and running time.
+    func bitrate(minutes: Int?) -> Double? {
+        guard let size, let minutes, minutes > 0 else { return nil }
+        return size * 8 / Double(minutes * 60) / 1_000_000
+    }
     var hash: String? { kind == "magnet" ? Magnet.hash(url) : nil }
     var release: Release { Release(name, quality: quality) }
 }

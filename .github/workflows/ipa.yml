@@ -65,7 +65,7 @@ jobs:
             xcrun simctl shutdown "$1"
           }
           shoot "$phone" iphone "home profiles toplist explore detail series sources cloud settings packages"
-          shoot "$pad" ipad "ipad detail series settings"
+          shoot "$pad" ipad "ipad explore cloud detail series sources settings"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: Skarmbilder, path: shots, if-no-files-found: ignore }

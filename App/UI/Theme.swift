@@ -48,7 +48,7 @@ struct Poster: View {
                 ZStack {
                     Theme.panel
                     Text(title.name).font(.footnote.weight(.semibold)).foregroundStyle(Theme.dim).multilineTextAlignment(.center).padding(8)
-                    Picture(address: title.poster)
+                    Picture(address: title.poster?.replacingOccurrences(of: "/poster/small/", with: "/poster/medium/"))
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -57,6 +57,13 @@ struct Poster: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contextMenu {
+                Button { app.toggleList(title) } label: { Label(app.library.isListed(title) ? "Ta bort från listan" : "Lägg i listan", systemImage: "bookmark") }
+                if title.kind == .movie {
+                    let seen = app.library.watched.contains(title.id)
+                    Button { app.setWatched(Target(title: title), !seen, full: title) } label: { Label(seen ? "Markera som osedd" : "Markera som sedd", systemImage: "checkmark.circle") }
+                }
+            }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(title.name)
     }
@@ -73,18 +80,23 @@ struct Shelf: Hashable {
 struct ShelfView: View {
     @EnvironmentObject private var app: AppModel
     let shelf: Shelf
+    @Environment(\.horizontalSizeClass) private var width
     @State private var titles: [Title] = []
     @State private var loading = false
     @State private var atEnd = false
     @State private var error: String?
     var body: some View {
         ScrollView {
-            PosterGrid(titles: titles) { Task { await more() } }.padding(.vertical, 8)
+            VStack(alignment: .leading, spacing: 14) {
+                if width == .regular { Text(shelf.name).font(Theme.display(38)).foregroundStyle(Theme.paper).padding(.horizontal, 16) }
+                PosterGrid(titles: titles) { Task { await more() } }
+            }
+            .padding(.top, width == .regular ? 40 : 8).padding(.bottom, 8)
             if loading { ProgressView().padding() }
             if let error { Message(icon: "wifi.slash", heading: "Det gick inte att hämta", text: error, button: "Försök igen") { Task { await more() } } }
         }
         .background(Theme.ink)
-        .navigationTitle(shelf.name)
+        .navigationTitle(width == .regular ? "" : shelf.name)
         .task { if titles.isEmpty { await more() } }
     }
     private func more() async {
@@ -106,7 +118,8 @@ struct PosterRow: View {
     let titles: [Title]
     var shelf: Shelf?
     @Environment(\.horizontalSizeClass) private var width
-    private var size: CGFloat { width == .regular ? 156 : 118 }
+    @EnvironmentObject private var app: AppModel
+    private var size: CGFloat { PosterSize.row(app.preferences.posterSize, wide: width == .regular) }
     var body: some View {
         if !titles.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
@@ -128,11 +141,30 @@ struct PosterRow: View {
     }
 }
 
+enum PosterSize {
+    static func row(_ size: String, wide: Bool) -> CGFloat {
+        switch size {
+        case "small": return wide ? 156 : 112
+        case "large": return wide ? 236 : 164
+        default: return wide ? 196 : 138
+        }
+    }
+    static func grid(_ size: String, wide: Bool) -> CGFloat {
+        switch size {
+        case "small": return wide ? 150 : 104
+        case "large": return wide ? 270 : 165
+        default: return wide ? 205 : 150
+        }
+    }
+}
+
 struct PosterGrid: View {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.horizontalSizeClass) private var width
     let titles: [Title]
     var reachedEnd: () -> Void = {}
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 170), spacing: 10)], spacing: 10) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: PosterSize.grid(app.preferences.posterSize, wide: width == .regular)), spacing: 14)], spacing: 14) {
             ForEach(titles) { t in
                 NavigationLink(value: t) { Poster(title: t) }.buttonStyle(.plain)
                     .onAppear { if t.id == titles.last?.id { reachedEnd() } }

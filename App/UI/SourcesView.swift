@@ -126,6 +126,7 @@ private struct SourceList: View {
     private var listScreen: some View {
         NavigationStack {
             List {
+                header.listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                 Section {
                     HStack(spacing: 8) {
                         ForEach([0, 2160, 1080, 720], id: \.self) { q in
@@ -149,7 +150,7 @@ private struct SourceList: View {
 
                 Section {
                     ForEach(shown) { source in
-                        Button { open(source, native: false) } label: { SourceRow(source: source, busy: opening == source.id) }
+                        Button { open(source, native: false) } label: { SourceRow(source: source, minutes: full?.minutes ?? target.title.minutes, busy: opening == source.id) }
                             .buttonStyle(.plain)
                             .contextMenu { menu(source) }
                     }
@@ -157,8 +158,7 @@ private struct SourceList: View {
                 .listRowBackground(Theme.ink).listRowSeparatorTint(Theme.line).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
 
                 Section {
-                    if finder.running { HStack { ProgressView(); Text("Söker…").foregroundStyle(Theme.dim) } }
-                    else if shown.isEmpty {
+                    if !finder.running && shown.isEmpty {
                         Message(icon: "tray", heading: "Inga källor", text: finder.all.isEmpty ? "Inget paket hittade något. Under Inställningar kan du lägga till fler paket och läsa loggen." : "Alla träffar döljs av dina filter.")
                     }
                     let hidden = finder.all.count - Ranking.visible(finder.all, app.preferences).count
@@ -170,10 +170,28 @@ private struct SourceList: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(Theme.ink)
-            .navigationTitle(target.episode.map { "\(target.title.name) \($0.code)" } ?? target.title.name)
+            .ignoresSafeArea(edges: .top)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Stäng") { work?.cancel(); dismiss() } } }
         }
+    }
+
+    private var header: some View {
+        Color.clear.frame(height: 300)
+            .background { Picture(address: full?.background ?? target.title.background) }
+            .clipped()
+            .overlay { LinearGradient(stops: [.init(color: Theme.ink.opacity(0.55), location: 0), .init(color: Theme.ink.opacity(0.15), location: 0.35), .init(color: Theme.ink, location: 1)], startPoint: .top, endPoint: .bottom) }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 8) {
+                    TitleArt(title: full ?? target.title, size: 34).frame(maxWidth: 300, maxHeight: 96, alignment: .leading)
+                    if target.episode != nil { Text(target.label).font(.headline).foregroundStyle(Theme.paper) }
+                    HStack(spacing: 8) {
+                        if finder.running { ProgressView().controlSize(.small) }
+                        Text(finder.running ? "\(finder.all.count) källor hittade, söker vidare" : "\(finder.all.count) källor hittade").font(.subheadline.monospacedDigit()).foregroundStyle(Theme.dim)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.bottom, 8)
+            }
     }
 
     @ViewBuilder private func menu(_ source: Source) -> some View {
@@ -245,6 +263,7 @@ enum ExternalPlayer: String, CaseIterable, Identifiable {
 
 struct SourceRow: View {
     let source: Source
+    var minutes: Int?
     var busy = false
     var body: some View {
         let r = source.release
@@ -261,7 +280,7 @@ struct SourceRow: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(source.name).font(.subheadline).foregroundStyle(Theme.paper).lineLimit(2)
                 if !r.tags.isEmpty { Text(r.tags.joined(separator: " · ")).font(.caption.weight(.semibold)).foregroundStyle(Theme.gold) }
-                Text(facts).font(.caption.monospacedDigit()).foregroundStyle(Theme.dim).lineLimit(1)
+                Text(facts).font(.caption.monospacedDigit()).foregroundStyle(Theme.dim).lineLimit(2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if busy { ProgressView() }
@@ -271,9 +290,10 @@ struct SourceRow: View {
     }
     private var facts: String {
         var parts: [String] = []
-        if let size = source.size { parts.append(String(format: "%.1f GB", size / 1_073_741_824)) }
+        if let size = source.size { parts.append(size < 1_073_741_824 ? "\(Int(size / 1_048_576)) MB" : String(format: "%.1f GB", size / 1_073_741_824)) }
+        if let rate = source.bitrate(minutes: minutes) { parts.append(String(format: "%.1f Mbit/s", rate)) }
         if let n = source.seeders, source.kind == "magnet" { parts.append("\(n) seeders") }
         parts.append(source.provider)
-        return parts.joined(separator: "  ")
+        return parts.joined(separator: " · ")
     }
 }

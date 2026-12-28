@@ -116,10 +116,10 @@ struct DetailView: View {
 
     private var buttons: some View {
         VStack(spacing: 10) {
-            Button { if let target { play = PlayRequest(target: target, auto: true) } } label: { Label(playLabel, systemImage: "play.fill") }
+            Button { if let target { play = PlayRequest(target: target, auto: app.preferences.autoPlay) } } label: { Label(playLabel, systemImage: "play.fill") }
                 .buttonStyle(MainButton()).disabled(target == nil)
             HStack(spacing: 10) {
-                small("Källor", "list.bullet") { if let target { play = PlayRequest(target: target, auto: false) } }
+                small(app.preferences.autoPlay ? "Källor" : "Snabbstart", app.preferences.autoPlay ? "list.bullet" : "bolt.fill") { if let target { play = PlayRequest(target: target, auto: !app.preferences.autoPlay) } }
                 small("Lista", app.library.isListed(title) ? "bookmark.fill" : "bookmark", on: app.library.isListed(title)) { app.toggleList(title) }
                 if title.kind == .movie {
                     let seen = app.library.watched.contains(title.id)
@@ -182,7 +182,7 @@ struct DetailView: View {
     private func row(_ target: Target, _ e: Episode, _ full: Title) -> some View {
         let seen = app.library.isWatched(target)
         let progress = app.library.progress[full.id].flatMap { $0.target.id == target.id ? $0.fraction : nil } ?? 0
-        return Button { play = PlayRequest(target: target, auto: true) } label: {
+        return Button { play = PlayRequest(target: target, auto: app.preferences.autoPlay) } label: {
             HStack(alignment: .top, spacing: 12) {
                 Color.clear.frame(width: 132, height: 74)
                     .background { ZStack { Theme.panel; Picture(address: e.thumbnail) } }
@@ -202,7 +202,7 @@ struct DetailView: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button { play = PlayRequest(target: target, auto: false) } label: { Label("Välj källa", systemImage: "list.bullet") }
+            Button { play = PlayRequest(target: target, auto: !app.preferences.autoPlay) } label: { Label(app.preferences.autoPlay ? "Välj källa" : "Spela bästa källan direkt", systemImage: app.preferences.autoPlay ? "list.bullet" : "bolt.fill") }
             Button { app.setWatched(target, !seen, full: full) } label: { Label(seen ? "Markera som osedd" : "Markera som sedd", systemImage: "checkmark.circle") }
         }
     }

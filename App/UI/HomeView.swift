@@ -45,7 +45,8 @@ struct HomeView: View {
         }
         .task { if rows.isEmpty { await load() } }
         .task(id: app.trakt?.clientID) { await loadTrending() }
-        .fullScreenCover(item: $resume) { SourcesView(target: $0, auto: true) }
+        .onChange(of: app.preferences.hiddenRows) { _ in Task { await load() } }
+        .fullScreenCover(item: $resume) { SourcesView(target: $0, auto: app.preferences.autoPlay) }
     }
 
     /// Two popular films and two popular series, taking turns.
@@ -84,15 +85,11 @@ struct HomeView: View {
     private func load() async {
         error = nil
         let year = String(Calendar.current.component(.year, from: Date()))
-        let wanted = [
-            Shelf(name: "Populära filmer", kind: .movie, list: .popular), Shelf(name: "Populära serier", kind: .series, list: .popular),
-            Shelf(name: "Populära serier med bäst betyg", kind: .series, list: .rated), Shelf(name: "Populära filmer med bäst betyg", kind: .movie, list: .rated),
-            Shelf(name: "Nya filmer", kind: .movie, list: .new, genre: year), Shelf(name: "Nya serier", kind: .series, list: .new, genre: year),
-            Shelf(name: "Animerat", kind: .series, list: .popular, genre: "Animation"), Shelf(name: "Dokumentärer", kind: .movie, list: .popular, genre: "Documentary"),
-        ]
+        let wanted = Shelf.home(year: year).filter { !app.preferences.hiddenRows.contains($0.name) }
         let catalog = app.catalog
         var done: [Int: [Title]] = [:]
         var problem: String?
+        let fresh = rows.isEmpty
         await withTaskGroup(of: (Int, Result<[Title], Error>).self) { group in
             for (i, w) in wanted.enumerated() {
                 group.addTask {
@@ -101,7 +98,10 @@ struct HomeView: View {
             }
             for await (i, result) in group {
                 switch result {
-                case .success(let titles): done[i] = Array(titles.prefix(30))
+                case .success(let titles):
+                    done[i] = Array(titles.prefix(30))
+                    // Show what has arrived, in the right order, while the rest loads.
+                    if fresh { rows = wanted.indices.compactMap { n in done[n].flatMap { $0.isEmpty ? nil : (wanted[n], $0) } } }
                 case .failure(let e): problem = e.localizedDescription
                 }
             }
@@ -118,10 +118,11 @@ private struct WideHero: View {
     let titles: [Title]
     let play: (Target) -> Void
     @State private var index = 0
+    private let turn = Timer.publish(every: 9, on: .main, in: .common).autoconnect()
     private var title: Title? { titles.indices.contains(index) ? titles[index] : titles.first }
     var body: some View {
         if let title {
-            Color.clear.frame(height: 560)
+            Color.clear.frame(height: 620)
                 .background { Picture(address: title.background).id(title.id) }
                 .clipped()
                 .overlay { LinearGradient(colors: [Theme.ink.opacity(0.85), .clear], startPoint: .leading, endPoint: .trailing) }
@@ -143,7 +144,7 @@ private struct WideHero: View {
                     HStack(spacing: 10) {
                         ForEach(Array(titles.enumerated()), id: \.element.id) { i, t in
                             Button { withAnimation(.easeOut(duration: 0.25)) { index = i } } label: {
-                                Poster(title: t).frame(width: 78)
+                                Poster(title: t).frame(width: 92)
                                     .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.paper.opacity(i == index ? 1 : 0), lineWidth: 3) }
                             }
                             .buttonStyle(.plain).accessibilityLabel("Visa \(t.name)")
@@ -151,6 +152,7 @@ private struct WideHero: View {
                     }
                     .padding(.trailing, 24)
                 }
+                .onReceive(turn) { _ in if !titles.isEmpty { withAnimation(.easeOut(duration: 0.5)) { index = (index + 1) % titles.count } } }
         }
     }
 }
@@ -241,5 +243,17 @@ struct ContinueCard: View {
             Text(item.target.episode != nil && item.position == 0 ? "Nästa: \(item.target.label)" : item.target.label).font(.caption).foregroundStyle(Theme.dim).lineLimit(1)
         }
         .frame(width: 216, alignment: .leading)
+    }
+}
+
+extension Shelf {
+    /// Every row Home can show, in order. The names are also what the settings remember.
+    static func home(year: String) -> [Shelf] {
+        func row(_ name: String, _ kind: Kind, _ list: Catalog.List = .popular, _ genre: String? = nil) -> Shelf { Shelf(name: name, kind: kind, list: list, genre: genre) }
+        return [row("Populära serier", .series), row("Populära filmer", .movie), row("Nya serier", .series, .new, year), row("Nya filmer", .movie, .new, year),
+                row("Populära serier med bäst betyg", .series, .rated), row("Populära filmer med bäst betyg", .movie, .rated),
+                row("Action", .movie, .popular, "Action"), row("Kriminalserier", .series, .popular, "Crime"), row("Komedi", .movie, .popular, "Comedy"),
+                row("Sci-fi", .movie, .popular, "Sci-Fi"), row("Thriller", .movie, .popular, "Thriller"), row("Skräck", .movie, .popular, "Horror"),
+                row("Familj", .movie, .popular, "Family"), row("Animerade serier", .series, .popular, "Animation"), row("Dokumentärer", .movie, .popular, "Documentary")]
     }
 }
