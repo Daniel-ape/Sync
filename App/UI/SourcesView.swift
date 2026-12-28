@@ -281,14 +281,14 @@ struct SourceRow: View {
         let r = source.release
         HStack(spacing: 12) {
             VStack(spacing: 4) {
-                Text(r.label).font(Theme.display(20)).foregroundStyle(r.height >= 1080 ? Theme.quality(r.height) : Theme.dim)
+                Text(r.label).font(Theme.display(r.label.count > 5 ? 16 : 20)).foregroundStyle(Theme.quality(r))
                 if source.kind != "magnet" || !source.cachedOn.isEmpty {
                     Label(source.cachedOn.isEmpty ? "" : source.cachedOn.map(\.short).joined(separator: " "), systemImage: "bolt.fill")
                         .labelStyle(.titleAndIcon).font(.caption2.bold()).foregroundStyle(Theme.ready).accessibilityLabel("Klar att spela")
                 }
             }
             .frame(width: 58)
-            RoundedRectangle(cornerRadius: 2).fill(Theme.quality(r.height)).frame(width: 3)
+            RoundedRectangle(cornerRadius: 2).fill(Theme.quality(r)).frame(width: 3)
             VStack(alignment: .leading, spacing: 5) {
                 Text(source.name).font(.subheadline).foregroundStyle(Theme.paper).lineLimit(2)
                 if !r.tags.isEmpty { Text(r.tags.joined(separator: " · ")).font(.caption.weight(.semibold)).foregroundStyle(Theme.gold) }

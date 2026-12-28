@@ -33,7 +33,7 @@ struct Release: Equatable {
         if cam { t.append("Biokopia") }
         tags = t
     }
-    var label: String { height == 2160 ? "4K" : height > 0 ? "\(height)p" : "–" }
+    var label: String { cam ? "CAM" : height == 2160 ? "4K" : height > 0 ? "\(height)p" : "Okänd" }
 }
 
 struct Preferences: Codable, Equatable {

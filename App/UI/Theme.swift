@@ -12,13 +12,11 @@ enum Theme {
 
     static func display(_ size: CGFloat) -> Font { .system(size: size, weight: .heavy).width(.condensed) }
 
-    static func quality(_ height: Int) -> Color {
-        switch height {
-        case 2160...: return gold
-        case 1080...: return Color(hex: 0xBDBDBD)
-        case 720...: return dim
-        default: return line
-        }
+    /// Colour of the quality: 4K yellow, 1080p and 720p red, cinema copies blue, the rest grey.
+    static func quality(_ r: Release) -> Color {
+        if r.cam { return Color(hex: 0x3D8BFF) }
+        if r.height >= 2160 { return Color(hex: 0xFFC83D) }
+        return r.height >= 720 ? accent : Color(hex: 0x9A9A9A)
     }
 }
 

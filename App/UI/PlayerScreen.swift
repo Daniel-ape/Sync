@@ -205,7 +205,7 @@ private struct VLCPlayerScreen: View {
             if nearEnd {
                 Button { leave(.next) } label: { Label("Nästa avsnitt", systemImage: "forward.end.fill").font(.headline).padding(.horizontal, 18).frame(minHeight: 48).liquidGlass(in: Capsule(), tint: Theme.accent) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                    .padding(.trailing, 24).padding(.bottom, controls ? 190 : 28)
+                    .padding(.trailing, 24).padding(.bottom, controls ? 160 : 28)
             }
         }
         .foregroundStyle(.white)
@@ -292,9 +292,9 @@ private struct VLCPlayerScreen: View {
     private var overlay: some View {
         ZStack {
             VStack {
-                LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom).frame(height: 120)
+                LinearGradient(colors: [.black.opacity(0.8), .clear], startPoint: .top, endPoint: .bottom).frame(height: 150)
                 Spacer()
-                LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom).frame(height: 160)
+                LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .top, endPoint: .bottom).frame(height: 230)
             }
             .ignoresSafeArea().allowsHitTesting(false)
             VStack(spacing: 0) {
@@ -310,23 +310,22 @@ private struct VLCPlayerScreen: View {
                     button("gearshape", "Inställningar") { open(.settings) }
                 }
                 Spacer()
-                VStack(spacing: 6) {
-                    HStack(spacing: 14) {
-                        Text(clock(scrub ?? model.time))
-                        Slider(value: Binding(get: { min(scrub ?? model.time, max(model.duration, 1)) }, set: { scrub = $0 }), in: 0...max(model.duration, 1)) { editing in
-                            if !editing, let goal = scrub { model.seek(goal); scrub = nil; showControls() }
+                VStack(spacing: 8) {
+                    HStack(spacing: 16) {
+                        Text(clock(scrub ?? model.time)).frame(minWidth: 52, alignment: .leading)
+                        Timeline(time: scrub ?? model.time, duration: model.duration, step: skip) { goal, done in
+                            if done { model.seek(goal); scrub = nil; showControls() } else { scrub = goal }
                         }
-                        .tint(Theme.accent).accessibilityLabel("Position")
-                        Text(clock(model.duration))
+                        Text(clock(model.duration)).frame(minWidth: 52, alignment: .trailing)
                     }
-                    .font(.footnote.monospacedDigit().weight(.medium))
+                    .font(.subheadline.monospacedDigit().weight(.semibold))
                     HStack(spacing: 0) {
                         control("backward.end.fill", "Förra avsnittet", previous != nil) { leave(.previous) }
                         control("gobackward.\(app.preferences.skip)", "Bakåt \(app.preferences.skip) sekunder") { model.seek(model.time - skip); showControls() }
                         Button { model.toggle(); showControls() } label: {
                             Image(systemName: model.phase == .playing ? "pause.fill" : "play.fill").font(.title2.weight(.bold))
-                                .frame(maxWidth: 150, minHeight: 54).frame(maxWidth: .infinity)
-                                .background { Capsule().fill(Theme.accent).frame(maxWidth: 150) }
+                                .frame(maxWidth: .infinity, minHeight: 58)
+                                .background { Capsule().fill(Theme.accent).frame(maxWidth: 210) }
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).accessibilityLabel(model.phase == .playing ? "Pausa" : "Spela")
@@ -334,11 +333,8 @@ private struct VLCPlayerScreen: View {
                         control("forward.end.fill", "Nästa avsnitt", next != nil) { leave(.next) }
                     }
                 }
-                .padding(.horizontal, 22).padding(.top, 12).padding(.bottom, 14)
-                .liquidGlass(in: RoundedRectangle(cornerRadius: 32, style: .continuous))
-                .frame(maxWidth: 900)
             }
-            .padding(.horizontal, 20).padding(.vertical, 14)
+            .padding(.horizontal, 28).padding(.vertical, 16)
         }
     }
 
@@ -349,19 +345,57 @@ private struct VLCPlayerScreen: View {
 
     private func control(_ icon: String, _ label: String, _ on: Bool = true, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.title3.weight(.semibold)).opacity(on ? 1 : 0.3).frame(maxWidth: .infinity, minHeight: 54).contentShape(Rectangle())
+            Image(systemName: icon).font(.title2.weight(.semibold)).opacity(on ? 1 : 0.3).frame(maxWidth: .infinity, minHeight: 58).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(!on).accessibilityLabel(label)
     }
 
     private func button(_ icon: String, _ label: String, _ size: CGFloat = 20, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).font(.system(size: size, weight: .semibold)).frame(width: size + 28, height: size + 28).liquidGlass(in: Circle()) }.buttonStyle(.plain).accessibilityLabel(label)
+        Button(action: action) { Image(systemName: icon).font(.system(size: size, weight: .semibold)).frame(width: size + 28, height: size + 28).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(label)
     }
 
     private func clock(_ seconds: Double) -> String {
         let s = Int(seconds)
         return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
     }
+}
+
+/// A thin line across the whole picture. The touch area is taller than what is drawn.
+private struct Timeline: View {
+    let time: Double
+    let duration: Double
+    let step: Double
+    let move: (_ goal: Double, _ done: Bool) -> Void
+    @State private var dragging = false
+
+    var body: some View {
+        GeometryReader { g in
+            let part: CGFloat = duration > 0 ? CGFloat(min(max(time / duration, 0), 1)) : 0
+            let knob: CGFloat = dragging ? 22 : 14
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.4)).frame(height: 3)
+                Capsule().fill(Theme.accent).frame(width: g.size.width * part, height: 3)
+                Circle().fill(Theme.accent).frame(width: knob, height: knob).offset(x: (g.size.width - knob) * part)
+            }
+            .frame(width: g.size.width, height: g.size.height, alignment: .leading)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { v in guard duration > 0 else { return }; dragging = true; move(goal(v.location.x, g.size.width), false) }
+                .onEnded { v in dragging = false; if duration > 0 { move(goal(v.location.x, g.size.width), true) } })
+        }
+        .frame(height: 44)
+        .accessibilityElement()
+        .accessibilityLabel("Position")
+        .accessibilityValue("\(Int(time) / 60) av \(Int(duration) / 60) minuter")
+        .accessibilityAdjustableAction { way in
+            switch way {
+            case .increment: move(min(time + step, duration), true)
+            case .decrement: move(max(time - step, 0), true)
+            @unknown default: break
+            }
+        }
+    }
+    private func goal(_ x: CGFloat, _ width: CGFloat) -> Double { min(max(Double(x / max(width, 1)), 0), 1) * duration }
 }
 
 private enum PlayerPanel: String, Identifiable {
