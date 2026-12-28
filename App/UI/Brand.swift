@@ -1,58 +1,49 @@
 import SwiftUI
 
-/// The mark is two arrows that together make an S. Drawn on a 144 x 156 board.
+/// The mark is two halves that together make an S, each with a dot at its end. Drawn on a 128 x 124 board.
 private enum Board {
-    static let size = CGSize(width: 144, height: 156)
+    static let size = CGSize(width: 128, height: 124)
     static func fit(_ path: Path, _ rect: CGRect) -> Path {
         let scale = min(rect.width / size.width, rect.height / size.height)
         return path.applying(CGAffineTransform(translationX: rect.midX - size.width / 2 * scale, y: rect.midY - size.height / 2 * scale).scaledBy(x: scale, y: scale))
     }
 }
-private struct ArrowLine: Shape {
+private struct HalfLine: Shape {
     func path(in rect: CGRect) -> Path {
         var p = Path()
-        p.move(to: CGPoint(x: 67, y: 78))
-        p.addLine(to: CGPoint(x: 56, y: 78))
-        p.addArc(center: CGPoint(x: 56, y: 55), radius: 23, startAngle: .degrees(90), endAngle: .degrees(270), clockwise: false)
-        p.addLine(to: CGPoint(x: 96, y: 32))
+        p.move(to: CGPoint(x: 59, y: 62))
+        p.addLine(to: CGPoint(x: 48, y: 62))
+        p.addArc(center: CGPoint(x: 48, y: 39), radius: 23, startAngle: .degrees(90), endAngle: .degrees(270), clockwise: false)
+        p.addLine(to: CGPoint(x: 76, y: 16))
         return Board.fit(p, rect)
     }
 }
-private struct ArrowHead: Shape {
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: 96, y: 12))
-        p.addLine(to: CGPoint(x: 130, y: 32))
-        p.addLine(to: CGPoint(x: 96, y: 52))
-        p.closeSubpath()
-        return Board.fit(p, rect)
-    }
+/// The rounded end of the line, or the dot after it.
+private struct Dot: Shape {
+    let x: CGFloat
+    func path(in rect: CGRect) -> Path { Board.fit(Path(ellipseIn: CGRect(x: x - 13, y: 3, width: 26, height: 26)), rect) }
 }
 
 struct SyncMark: View {
     var height: CGFloat = 46
-    /// How much of the arrows is drawn, from nothing to all of it.
+    /// How much of the lines is drawn, from nothing to all of it.
     var drawn: CGFloat = 1
-    var heads = true
+    var dots = true
     var body: some View {
         ZStack {
-            arrow([.init(color: Color(hex: 0x7A2CF0), location: 0.12), .init(color: Color(hex: 0xC81F86), location: 0.5), .init(color: Color(hex: 0xFF3044), location: 0.88)])
-            arrow([.init(color: Color(hex: 0xCDBDF2), location: 0.12), .init(color: Color(hex: 0xFFFFFF), location: 0.5)]).rotationEffect(.degrees(180))
+            half([.init(color: Color(hex: 0x7A2CF0), location: 0.12), .init(color: Color(hex: 0xC81F86), location: 0.5), .init(color: Color(hex: 0xFF3044), location: 0.88)])
+            half([.init(color: Color(hex: 0xCDBDF2), location: 0.12), .init(color: Color(hex: 0xFFFFFF), location: 0.5)]).rotationEffect(.degrees(180))
         }
         .frame(width: height * Board.size.width / Board.size.height, height: height)
         .accessibilityHidden(true)
     }
-    private func arrow(_ colors: [Gradient.Stop]) -> some View {
+    private func half(_ colors: [Gradient.Stop]) -> some View {
         let unit = height / Board.size.height
         let paint = LinearGradient(stops: colors, startPoint: .bottomLeading, endPoint: .topTrailing)
         return ZStack {
-            ArrowLine().trim(from: 0, to: drawn).stroke(paint, style: StrokeStyle(lineWidth: 26 * unit))
-            ZStack {
-                ArrowHead().fill(paint)
-                ArrowHead().stroke(paint, style: StrokeStyle(lineWidth: 9 * unit, lineJoin: .round))
-            }
-            .scaleEffect(heads ? 1 : 0.2, anchor: UnitPoint(x: 0.67, y: 0.2))
-            .opacity(heads ? 1 : 0)
+            HalfLine().trim(from: 0, to: drawn).stroke(paint, style: StrokeStyle(lineWidth: 26 * unit))
+            Dot(x: 76).fill(paint).opacity(drawn == 1 ? 1 : 0)
+            Dot(x: 112).fill(paint).scaleEffect(dots ? 1 : 0.1, anchor: UnitPoint(x: 0.875, y: 0.13)).opacity(dots ? 1 : 0)
         }
     }
 }
@@ -78,18 +69,18 @@ struct CornerLogo: View {
     }
 }
 
-/// The arrows draw themselves from the middle, the heads snap on and the name slides out. A tap skips it.
+/// The halves draw themselves from the middle, the dots snap on and the name slides out. A tap skips it.
 struct StartAnimation: View {
     let done: () -> Void
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var drawn: CGFloat = 0
-    @State private var heads = false
+    @State private var dots = false
     @State private var name = false
     var body: some View {
         ZStack {
             Theme.ink.ignoresSafeArea()
             HStack(spacing: name ? 22 : 0) {
-                SyncMark(height: 104, drawn: drawn, heads: heads)
+                SyncMark(height: 104, drawn: drawn, dots: dots)
                 Text("Sync").font(.system(size: 84, weight: .heavy)).foregroundStyle(Theme.paper).fixedSize()
                     .frame(width: name ? nil : 0, alignment: .leading).clipped().opacity(name ? 1 : 0)
             }
@@ -99,13 +90,13 @@ struct StartAnimation: View {
         .accessibilityElement(children: .ignore).accessibilityLabel("Sync startar")
         .task {
             if still {
-                (drawn, heads, name) = (1, true, true)
+                (drawn, dots, name) = (1, true, true)
                 await wait(0.7)
             } else {
                 await wait(0.1)
                 withAnimation(.easeInOut(duration: 0.5)) { drawn = 1 }
                 await wait(0.42)
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.55)) { heads = true }
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.55)) { dots = true }
                 await wait(0.22)
                 withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { name = true }
                 await wait(0.75)

@@ -15,7 +15,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: 10) {
                     if width == .regular { WideHero(titles: featured) }
                     else if let first = featured.first { Hero(title: first) }
                     if app.services.isEmpty && !loaded.isEmpty { setup }
@@ -215,7 +215,7 @@ struct ContinueRow: View {
     @Environment(\.horizontalSizeClass) private var width
     var body: some View {
         if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text(heading).font(Theme.display(22)).foregroundStyle(Theme.paper).padding(.horizontal, 16)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {

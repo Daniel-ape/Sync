@@ -123,12 +123,13 @@ struct PosterRow: View {
     private var size: CGFloat { PosterSize.row(app.preferences.posterSize, wide: width == .regular) }
     var body: some View {
         if !titles.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
                 HStack {
                     Text(heading).font(Theme.display(22)).foregroundStyle(Theme.paper)
                     Spacer()
-                    if let shelf { NavigationLink("Visa alla", value: shelf).font(.subheadline.weight(.medium)).frame(minHeight: 44) }
+                    if let shelf { NavigationLink("Visa alla", value: shelf).font(.subheadline.weight(.medium)).frame(minHeight: 36).contentShape(Rectangle()) }
                 }
+                .frame(minHeight: 36)
                 .padding(.horizontal, 16)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 10) {
