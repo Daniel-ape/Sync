@@ -20,6 +20,7 @@ final class PackageRuntime: NSObject, URLSessionTaskDelegate {
     private let onLog: (String, String) -> Void
     private var session: URLSession!
     private var waiting: [Int: CheckedContinuation<String, Error>] = [:]
+    private var parts: [Int: (String) -> Void] = [:]
     private var nextCall = 1
     private static let maxBytes = 20_000_000
 
@@ -45,7 +46,7 @@ final class PackageRuntime: NSObject, URLSessionTaskDelegate {
     /// Call when the package is no longer used; URLSession keeps its delegate alive until then.
     func close() { session.invalidateAndCancel() }
 
-    func call<Input: Encodable, Output: Decodable>(_ method: String, _ input: Input, as type: Output.Type) async throws -> Output {
+    func call<Input: Encodable, Output: Decodable>(_ method: String, _ input: Input, as type: Output.Type, part: ((String) -> Void)? = nil) async throws -> Output {
         let json = String(decoding: try JSONEncoder().encode(input), as: UTF8.self)
         let answer: String = try await withCheckedThrowingContinuation { continuation in
             queue.async { [self] in
@@ -56,6 +57,7 @@ final class PackageRuntime: NSObject, URLSessionTaskDelegate {
                     return
                 }
                 waiting[id] = continuation
+                parts[id] = part
                 engine.invokeMethod("call", withArguments: [id, method, json])
             }
         }
@@ -79,9 +81,11 @@ final class PackageRuntime: NSObject, URLSessionTaskDelegate {
         }
         let http: @convention(block) (Int, String) -> Void = { [weak self] id, json in self?.request(id, json) }
         let done: @convention(block) (Int, Bool, String) -> Void = { [weak self] id, ok, value in
+            self?.parts[id] = nil
             guard let continuation = self?.waiting.removeValue(forKey: id) else { return }
             if ok { continuation.resume(returning: value) } else { continuation.resume(throwing: EngineError(value)) }
         }
+        let part: @convention(block) (Int, String) -> Void = { [weak self] id, json in self?.parts[id]?(json) }
         let key = storageKey
         func values() -> [String: String] { UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:] }
         let get: @convention(block) (String) -> String? = { values()[$0] }
@@ -101,6 +105,7 @@ final class PackageRuntime: NSObject, URLSessionTaskDelegate {
         host.setObject(timer, forKeyedSubscript: "timer" as NSString)
         host.setObject(http, forKeyedSubscript: "http" as NSString)
         host.setObject(done, forKeyedSubscript: "done" as NSString)
+        host.setObject(part, forKeyedSubscript: "part" as NSString)
         host.setObject(get, forKeyedSubscript: "storageGet" as NSString)
         host.setObject(set, forKeyedSubscript: "storageSet" as NSString)
         host.setObject(remove, forKeyedSubscript: "storageRemove" as NSString)

@@ -62,9 +62,9 @@ struct HTTP {
         items.map { encode($0.0).replacingOccurrences(of: "%5B%5D", with: "[]") + "=" + encode($0.1) }.joined(separator: "&")
     }
 
-    func request(_ method: String = "GET", _ address: String, headers: [String: String] = [:], body: Body = .none) async throws -> (JSON, Int) {
+    func request(_ method: String = "GET", _ address: String, headers: [String: String] = [:], body: Body = .none, wait: Double = 25) async throws -> (JSON, Int) {
         guard let url = Web.url(address) else { throw EngineError("Ogiltig adress") }
-        var request = URLRequest(url: url, timeoutInterval: 25)
+        var request = URLRequest(url: url, timeoutInterval: wait)
         request.httpMethod = method
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         switch body {

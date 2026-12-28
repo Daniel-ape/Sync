@@ -87,18 +87,20 @@ struct Debrid {
     /// Hashes that can be streamed at once.
     func cached(_ hashes: [String]) async throws -> Set<String> {
         guard service.canCheckCache, !hashes.isEmpty else { return [] }
-        var found = Set<String>()
-        for start in stride(from: 0, to: hashes.count, by: 80) {
-            let part = Array(hashes[start..<min(start + 80, hashes.count)])
-            if service == .premiumize {
-                let r = try await call("POST", "https://www.premiumize.me/api/cache/check", .form(part.map { ("items[]", $0) }))["response"].array
-                for (hash, ready) in zip(part, r) where ready.bool { found.insert(hash) }
-            } else {
-                let r = try await torBox("checkcached?format=object&hash=" + part.joined(separator: ","), empty: true)["data"]
-                found.formUnion(r.keys.map { $0.lowercased() })
-            }
+        let parts = stride(from: 0, to: hashes.count, by: 80).map { Array(hashes[$0..<min($0 + 80, hashes.count)]) }
+        return try await withThrowingTaskGroup(of: Set<String>.self) { group in
+            for part in parts { group.addTask { try await cachedPart(part) } }
+            return try await group.reduce(into: Set<String>()) { $0.formUnion($1) }
         }
-        return found
+    }
+
+    private func cachedPart(_ part: [String]) async throws -> Set<String> {
+        if service == .premiumize {
+            let r = try await call("POST", "https://www.premiumize.me/api/cache/check", .form(part.map { ("items[]", $0) }))["response"].array
+            return Set(zip(part, r).filter { $0.1.bool }.map(\.0))
+        }
+        let r = try await torBox("checkcached?format=object&hash=" + part.joined(separator: ","), empty: true)["data"]
+        return Set(r.keys.map { $0.lowercased() })
     }
 
     /// Turns a source into an address the player can open.

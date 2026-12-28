@@ -63,6 +63,11 @@ struct DetailView: View {
                 full = try await app.fullTitle(start)
             } catch { self.error = error.localizedDescription }
         }
+        .task(id: target?.id) {
+            // A short pause, so that just passing by does not start a search.
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if !Task.isCancelled, let target { app.prefetch(target) }
+        }
         .sheet(isPresented: $info) { InfoSheet(title: title) }
         .confirmationDialog("Glömma allt du sett av \(title.name)?", isPresented: $forgetting, titleVisibility: .visible) {
             Button("Glöm position och historik", role: .destructive) { app.forget(title) }

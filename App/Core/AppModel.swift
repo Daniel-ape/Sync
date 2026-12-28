@@ -177,6 +177,27 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: Searches
+
+    private var finders: [String: (finder: SourceFinder, made: Date)] = [:]
+
+    /// The search for one title. It is kept for a while, so opening the same title again shows the sources at once.
+    func finder(for target: Target) -> SourceFinder {
+        let key = ([target.id] + packages.packages.filter(\.enabled).map(\.id) + addons.filter { $0.enabled && $0.streams }.map(\.id) + services.map(\.rawValue)).joined(separator: " ")
+        if let old = finders[key], Date().timeIntervalSince(old.made) < 20 * 60, old.finder.running || !old.finder.all.isEmpty { return old.finder }
+        let new = SourceFinder()
+        finders[key] = (new, Date())
+        if finders.count > 10, let oldest = finders.min(by: { $0.value.made < $1.value.made })?.key { finders[oldest] = nil }
+        return new
+    }
+
+    /// Starts looking while the person is still reading about the title.
+    func prefetch(_ target: Target) {
+        guard preferences.prefetch else { return }
+        let finder = finder(for: target)
+        Task { await finder.search(target, self) }
+    }
+
     // MARK: Rows on Home
 
     /// One page of a row. `have` is how many titles are already shown.
@@ -314,11 +335,21 @@ final class SourceFinder: ObservableObject {
     @Published private(set) var origins = 0
     @Published private(set) var answers: [Answer] = []
     private var checked = Set<String>()
+    /// Where each address and file already stands in `all`.
+    private var places: [String: Int] = [:]
+    private var work: Task<Void, Never>?
+    private var checking: Task<Void, Never>?
 
+    /// Runs once. The search goes on even if the page is closed, and whoever asks again joins it.
     func search(_ target: Target, _ app: AppModel) async {
-        guard !running, all.isEmpty else { return }
-        running = true
-        defer { running = false }
+        if work == nil {
+            running = true
+            work = Task { await run(target, app); running = false }
+        }
+        await work?.value
+    }
+
+    private func run(_ target: Target, _ app: AppModel) async {
         await withTaskGroup(of: Void.self) { group in
             group.addTask { @MainActor in
                 await app.packages.search(target.request) { reports in
@@ -362,28 +393,54 @@ final class SourceFinder: ObservableObject {
         problems = 0
         origins = 0
         checked = []
+        places = [:]
+        work = nil
         await search(target, app)
     }
 
     /// The same torrent often comes from several places. Keep the first, note the best seeder count.
     private func add(_ new: [Source]) {
+        var list = all
         for source in new {
-            let same = all.firstIndex { $0.url == source.url || ($0.hash != nil && $0.hash == source.hash && $0.fileName == source.fileName) }
-            if let same { all[same].seeders = max(all[same].seeders ?? 0, source.seeders ?? 0) } else { all.append(source) }
+            let file = source.hash.map { $0 + "|" + (source.fileName ?? "") }
+            if let same = places[source.url] ?? file.flatMap({ places[$0] }) {
+                list[same].seeders = max(list[same].seeders ?? 0, source.seeders ?? 0)
+            } else {
+                places[source.url] = list.count
+                if let file { places[file] = list.count }
+                list.append(source)
+            }
         }
+        if list != all { all = list }
     }
 
+    /// Asks what is ready to play. Answers that come close together share one question.
     private func checkCache(_ app: AppModel) async {
-        let hashes = Set(all.compactMap(\.hash)).subtracting(checked)
-        guard !hashes.isEmpty else { return }
-        checked.formUnion(hashes)
-        for service in app.services where service.canCheckCache {
-            var found = Set<String>()
-            do { found = try await app.debrid(service)?.cached(Array(hashes)) ?? [] } catch {
-                app.packages.add(log: "error", "\(service.name): \(error.localizedDescription)")
-                continue
+        if checking == nil {
+            checking = Task {
+                while true {
+                    guard !Set(all.compactMap(\.hash)).subtracting(checked).isEmpty else { break }
+                    try? await Task.sleep(nanoseconds: 120_000_000)
+                    let hashes = Set(all.compactMap(\.hash)).subtracting(checked)
+                    checked.formUnion(hashes)
+                    await withTaskGroup(of: (Service, Set<String>?, String).self) { group in
+                        for service in app.services where service.canCheckCache {
+                            guard let client = app.debrid(service) else { continue }
+                            group.addTask {
+                                do { return (service, try await client.cached(Array(hashes)), "") } catch { return (service, nil, error.localizedDescription) }
+                            }
+                        }
+                        for await (service, found, problem) in group {
+                            guard let found else { app.packages.add(log: "error", "\(service.name): \(problem)"); continue }
+                            var list = all
+                            for i in list.indices where list[i].hash.map(found.contains) == true && !list[i].cachedOn.contains(service) { list[i].cached = list[i].cachedOn + [service] }
+                            if list != all { all = list }
+                        }
+                    }
+                }
+                checking = nil
             }
-            for i in all.indices where all[i].hash.map(found.contains) == true && !all[i].cachedOn.contains(service) { all[i].cached = (all[i].cachedOn + [service]) }
         }
+        await checking?.value
     }
 }

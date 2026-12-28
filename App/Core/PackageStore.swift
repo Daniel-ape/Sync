@@ -8,6 +8,7 @@ final class PackageStore: ObservableObject {
 
     private struct Loaded { var runtime: PackageRuntime; var providers: [String] }
     private var loaded: [String: Loaded] = [:]
+    private var starting: [String: Task<PackageRuntime, Error>] = [:]
     private let folder: URL
     private let listKey = "installed-packages"
 
@@ -163,47 +164,70 @@ final class PackageStore: ObservableObject {
 
     // MARK: Searching
 
-    /// Searches every active package at once and hands over results as they arrive.
-    func search(_ request: SearchRequest, found: ([ProviderReport]) -> Void) async {
-        await withTaskGroup(of: [ProviderReport].self) { group in
-            for package in packages where package.enabled { group.addTask { await self.run(package, request) } }
-            for await reports in group { found(reports) }
+    /// Searches every active package at once. Each origin is handed over the moment it answers.
+    func search(_ request: SearchRequest, found: @escaping @MainActor ([ProviderReport]) -> Void) async {
+        await withTaskGroup(of: Void.self) { group in
+            for package in packages where package.enabled { group.addTask { await self.run(package, request, found) } }
         }
     }
 
-    private func run(_ package: InstalledPackage, _ request: SearchRequest) async -> [ProviderReport] {
+    private func run(_ package: InstalledPackage, _ request: SearchRequest, _ found: @escaping @MainActor ([ProviderReport]) -> Void) async {
+        func empty(_ text: String) { found([ProviderReport(provider: package.name, ms: 0, dropped: 0, sources: [], error: text)]) }
         do {
             let runtime = try await readyRuntime(for: package)
-            let result = try await runtime.call("search", request, as: SearchResult.self)
-            if result.reports.isEmpty { add(log: "warn", "\(package.name): stöder inte den här typen av sökning") }
-            for r in result.reports {
+            var feed: AsyncStream<ProviderReport>.Continuation!
+            let reports = AsyncStream<ProviderReport> { feed = $0 }
+            let out = feed!
+            let work = Task {
+                defer { out.finish() }
+                return try await runtime.call("search", request, as: SearchResult.self) { json in
+                    if let r = try? JSONDecoder().decode(ProviderReport.self, from: Data(json.utf8)) { out.yield(r) }
+                }
+            }
+            var links = 0
+            for await r in reports {
+                links += r.sources.count
                 if let error = r.error {
                     add(log: "error", "\(r.provider): \(error)")
                 } else {
                     add(log: "info", "\(r.provider): \(r.sources.count) länkar på \(r.ms) ms" + (r.dropped > 0 ? " (\(r.dropped) ogiltiga eller dubbletter)" : ""))
                 }
+                found([r])
             }
-            var reports = result.reports
-            if reports.isEmpty { reports = [ProviderReport(provider: package.name, ms: 0, dropped: 0, sources: [], error: "Stöder inte \(request.type == "movie" ? "filmer" : "serier")")] }
-            if package.needsAppToken == true, reports.allSatisfy({ $0.sources.isEmpty }) {
+            let result = try await work.value
+            if result.reports.isEmpty {
+                add(log: "warn", "\(package.name): stöder inte den här typen av sökning")
+                empty("Stöder inte \(request.type == "movie" ? "filmer" : "serier")")
+            }
+            if package.needsAppToken == true, links == 0 {
                 let text = "Paketet \(package.name) använder Synclers egen inloggningsnyckel, som Sync inte har"
                 add(log: "error", text)
-                reports = [ProviderReport(provider: package.name, ms: 0, dropped: 0, sources: [], error: text)]
+                empty(text)
             }
-            return reports
         } catch {
             add(log: "error", "\(package.name): \(error.localizedDescription)")
-            return [ProviderReport(provider: package.name, ms: 0, dropped: 0, sources: [], error: error.localizedDescription)]
+            empty(error.localizedDescription)
         }
+    }
+
+    /// Starts the packages in advance, so the first search does not have to wait for it.
+    func warmUp() async {
+        for package in packages where package.enabled { _ = try? await readyRuntime(for: package) }
     }
 
     private func readyRuntime(for package: InstalledPackage) async throws -> PackageRuntime {
         if let ready = loaded[package.id] { return ready.runtime }
-        let text = try String(contentsOf: file(package.id), encoding: .utf8)
-        let runtime = try makeRuntime(id: package.id, name: package.name)
-        let result = try await runtime.call("load", LoadRequest(type: package.type, text: text, accounts: credentials(package)), as: LoadResult.self)
-        loaded[package.id] = Loaded(runtime: runtime, providers: result.providers)
-        return runtime
+        if let busy = starting[package.id] { return try await busy.value }
+        let task = Task { @MainActor in
+            let text = try String(contentsOf: file(package.id), encoding: .utf8)
+            let runtime = try makeRuntime(id: package.id, name: package.name)
+            let result = try await runtime.call("load", LoadRequest(type: package.type, text: text, accounts: credentials(package)), as: LoadResult.self)
+            loaded[package.id] = Loaded(runtime: runtime, providers: result.providers)
+            return runtime
+        }
+        starting[package.id] = task
+        defer { starting[package.id] = nil }
+        return try await task.value
     }
 
     private func makeRuntime(id: String, name: String) throws -> PackageRuntime {

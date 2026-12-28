@@ -41,7 +41,7 @@ struct AddonClient {
     private func path(_ target: Target) -> String { "\(target.title.kind.rawValue)/\(HTTP.encode(target.id).replacingOccurrences(of: "%3A", with: ":")).json" }
 
     func sources(_ addon: Addon, _ target: Target) async throws -> [Source] {
-        let (json, status) = try await http.request("GET", "\(addon.base)/stream/\(path(target))")
+        let (json, status) = try await http.request("GET", "\(addon.base)/stream/\(path(target))", wait: 15)
         guard status == 200 else { throw EngineError("fel \(status)") }
         return json["streams"].array.compactMap { s in
             let text = [s["name"].string, s["title"].string ?? s["description"].string].compactMap { $0 }.joined(separator: "\n")

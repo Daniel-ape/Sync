@@ -3,7 +3,7 @@ const dir = new URL('.', import.meta.url).pathname;
 const engine = fs.readFileSync(dir + '../../App/Resources/engine.js', 'utf8');
 const SAMPLE = process.env.SAMPLE_DIST; // dist folder of the genuine package starter
 export function runtime(route) {
-  const calls = new Map(), store = {}, requests = [], logs = []; let n = 1;
+  const calls = new Map(), store = {}, requests = [], logs = [], parts = []; let n = 1;
   const ctx = vm.createContext({});           // no fetch, timers, URL, DOM... just the language
   ctx.__host = {
     log: (l, m) => logs.push(l + ': ' + m),
@@ -12,10 +12,11 @@ export function runtime(route) {
     http: (id, j) => { const r = JSON.parse(j); requests.push({ ...r, at: Date.now() });
       setTimeout(() => { let a; try { a = route(r, requests); } catch (e) { a = { error: e.message }; }
         ctx.PackageEngine.finishHttp(id, JSON.stringify({ status: 200, headers: {}, url: r.url, ...(typeof a === 'string' ? { body: a } : a) })); }, 1); },
+    part: (id, v) => parts.push({ at: Date.now(), ...JSON.parse(v) }),
     done: (id, ok, v) => ok ? calls.get(id)[0](JSON.parse(v)) : calls.get(id)[1](new Error(v)),
   };
   vm.runInContext(engine, ctx);
-  return { store, requests, logs, call: (m, a) => new Promise((y, x) => { const id = n++; calls.set(id, [y, x]); ctx.PackageEngine.call(id, m, JSON.stringify(a)); }) };
+  return { store, requests, logs, parts, call: (m, a) => new Promise((y, x) => { const id = n++; calls.set(id, [y, x]); ctx.PackageEngine.call(id, m, JSON.stringify(a)); }) };
 }
 const movie = { type: 'movie', title: "Movie's ABC", year: 2020, ids: { imdb: 'tt1111111' } };
 const episode = { type: 'episode', title: 'Show ABC', year: 2019, season: 2, episode: 6, showIds: { imdb: 'tt22' } };
@@ -55,6 +56,8 @@ if (SAMPLE) {
     });
     await r.call('load', { type: 'express', text: read('express.json') });
     const { reports: [a, b] } = await r.call('search', movie);
+    assert.deepEqual(r.parts.map((p) => p.provider).sort(), [a.provider, b.provider].sort());
+    assert.ok(r.parts[1].at > r.parts[0].at, 'the quick origin is not held back by the slow one');
     assert.equal(a.error, undefined); assert.equal(b.error, undefined);
     assert.deepEqual(a.sources[0], { provider: 'Provider 1', url: 'magnet:?xt=urn:btih:BBB&dn=x', name: 'Movie & ABC 2160p', quality: '4K', kind: 'magnet', size: 1503238554, seeders: 1204, peers: 7 });
     assert.equal(b.sources[0].seeders, 100); assert.equal(b.sources[0].quality, '1080p');

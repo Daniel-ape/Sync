@@ -100,7 +100,7 @@ struct Source: Codable, Identifiable, Equatable {
         return size * 8 / Double(minutes * 60) / 1_000_000
     }
     var hash: String? { kind == "magnet" ? Magnet.hash(url) : nil }
-    var release: Release { Release(name, quality: quality) }
+    var release: Release { ReleaseCache.read(name, quality) }
 }
 
 struct ProviderReport: Codable {

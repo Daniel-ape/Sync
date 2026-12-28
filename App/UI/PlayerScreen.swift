@@ -23,23 +23,72 @@ struct PlayerScreen: View {
             UIApplication.shared.isIdleTimerDisabled = true
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             try? AVAudioSession.sharedInstance().setActive(true)
-            Orientation.set(.landscape)
+            Orientation.set(.landscape, lock: true)
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
-            Orientation.set(UIDevice.current.userInterfaceIdiom == .phone ? .portrait : .all)
+            Orientation.rest(app.preferences.rotation)
         }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
     }
 }
 
+/// Which way the screen may turn. The player is always lying down, the rest follows the person's setting.
 @MainActor
 enum Orientation {
-    static func set(_ mask: UIInterfaceOrientationMask) {
+    private(set) static var mask: UIInterfaceOrientationMask = .all
+    fileprivate(set) static var locked = false
+    private static var turn = 0
+
+    static func rest(_ choice: String) {
+        switch choice {
+        case "portrait": set(.portrait, lock: true)
+        case "landscape": set(.landscape, lock: true)
+        default: set(UIDevice.current.userInterfaceIdiom == .phone ? .allButUpsideDown : .all, lock: false)
+        }
+    }
+
+    static func set(_ mask: UIInterfaceOrientationMask, lock: Bool) {
+        self.mask = mask
+        locked = false
+        turn += 1
+        let mine = turn
+        refresh()
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         scene?.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+        guard lock else { return }
+        // On newer iPads an app can only ask to stay the way it is, so turn first and lock after.
+        Task {
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            if mine == turn { locked = true; refresh() }
+        }
     }
+
+    private static func refresh() {
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            var screen = scene.windows.first { $0.isKeyWindow }?.rootViewController
+            while let s = screen {
+                s.setNeedsUpdateOfSupportedInterfaceOrientations()
+                // New in iOS 26, so it is looked up by name.
+                let update = NSSelectorFromString("setNeedsUpdateOfPrefersInterfaceOrientationLocked")
+                if s.responds(to: update) { s.perform(update) }
+                screen = s.presentedViewController
+            }
+        }
+    }
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // SwiftUI has no way to ask for the lock in iOS 26 and later, so every screen answers with our setting.
+        if let method = class_getInstanceMethod(UIViewController.self, NSSelectorFromString("prefersInterfaceOrientationLocked")) {
+            let answer: @convention(block) (AnyObject) -> Bool = { _ in MainActor.assumeIsolated { Orientation.locked } }
+            method_setImplementation(method, imp_implementationWithBlock(answer))
+        }
+        return true
+    }
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask { Orientation.mask }
 }
 
 struct Track: Identifiable, Equatable { var id: Int; var name: String }

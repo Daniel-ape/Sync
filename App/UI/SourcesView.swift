@@ -7,7 +7,7 @@ struct SourcesView: View {
     @State var auto: Bool
     var body: some View {
         // A new episode starts over with a fresh search.
-        SourceList(target: target, auto: $auto) { next in
+        SourceList(target: target, auto: $auto, finder: app.finder(for: target)) { next in
             auto = true
             target = next
         }
@@ -25,10 +25,17 @@ private struct SourceList: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
-    @StateObject private var finder = SourceFinder()
+    @StateObject private var finder: SourceFinder
     let target: Target
     @Binding var auto: Bool
     let playNext: (Target) -> Void
+
+    init(target: Target, auto: Binding<Bool>, finder: SourceFinder, playNext: @escaping (Target) -> Void) {
+        self.target = target
+        _auto = auto
+        _finder = StateObject(wrappedValue: finder)
+        self.playNext = playNext
+    }
 
     @State private var full: Title?
     @State private var showAll = false

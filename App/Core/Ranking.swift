@@ -1,5 +1,18 @@
 import Foundation
 
+/// Reading a release name takes some twenty text searches, and lists are sorted often. Each name is read once.
+enum ReleaseCache {
+    private final class Box { let value: Release; init(_ value: Release) { self.value = value } }
+    private static let store: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.countLimit = 5000; return c }()
+    static func read(_ name: String, _ quality: String?) -> Release {
+        let key = "\(quality ?? "")|\(name)" as NSString
+        if let old = store.object(forKey: key) { return old.value }
+        let new = Release(name, quality: quality)
+        store.setObject(Box(new), forKey: key)
+        return new
+    }
+}
+
 /// What a release name says about the file.
 struct Release: Equatable {
     var height: Int
@@ -48,6 +61,7 @@ struct Preferences: Codable, Equatable {
     var sortBy = "best"
     // Playback
     var autoPlay = false
+    var prefetch = true
     var autoNext = true
     var resume = true
     var skip = 10
@@ -60,6 +74,8 @@ struct Preferences: Codable, Equatable {
     var subtitleSize = 16
     // Look
     var posterSize = "medium"
+    /// "portrait", "landscape" or "free".
+    var rotation = "portrait"
     var startPage = "home"
     var hiddenRows: [String] = []
     /// The person's own Home. nil until something has been changed.
@@ -79,7 +95,7 @@ struct Preferences: Codable, Equatable {
         read(.hideHEVC, &hideHEVC); read(.onlyCached, &onlyCached); read(.sortBy, &sortBy); read(.autoPlay, &autoPlay); read(.autoNext, &autoNext)
         read(.resume, &resume); read(.skip, &skip); read(.speed, &speed); read(.audioLanguage, &audioLanguage); read(.externalPlayer, &externalPlayer)
         read(.subtitleLanguage, &subtitleLanguage); read(.autoSubtitles, &autoSubtitles); read(.subtitleSize, &subtitleSize)
-        read(.posterSize, &posterSize); read(.startPage, &startPage); read(.hiddenRows, &hiddenRows); read(.homeRows, &homeRows)
+        read(.posterSize, &posterSize); read(.startPage, &startPage); read(.hiddenRows, &hiddenRows); read(.homeRows, &homeRows); read(.prefetch, &prefetch); read(.rotation, &rotation)
     }
 }
 

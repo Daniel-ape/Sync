@@ -56,6 +56,7 @@ private struct PlaybackSettings: View {
                 Picker("När du trycker Spela", selection: $app.preferences.autoPlay) { Text("Visa källor").tag(false); Text("Starta bästa källan").tag(true) }
                 Toggle("Fortsätt där du slutade", isOn: $app.preferences.resume)
                 Toggle("Spela nästa avsnitt automatiskt", isOn: $app.preferences.autoNext)
+                Toggle("Leta källor i förväg", isOn: $app.preferences.prefetch)
             }
             Section {
                 Picker("Hoppa framåt och bakåt", selection: $app.preferences.skip) { ForEach([10, 15, 30, 60], id: \.self) { Text("\($0) sekunder").tag($0) } }
@@ -113,6 +114,7 @@ private struct LookSettings: View {
         Form {
             Section {
                 Picker("Affischer", selection: $app.preferences.posterSize) { Text("Små").tag("small"); Text("Mellan").tag("medium"); Text("Stora").tag("large") }
+                Picker("Skärmen", selection: $app.preferences.rotation) { Text("Låst stående").tag("portrait"); Text("Låst liggande").tag("landscape"); Text("Följer enheten").tag("free") }
                 Picker("Öppna appen på", selection: $app.preferences.startPage) { ForEach(Page.allCases) { Text($0.name).tag($0.rawValue) } }
             }
             Section { NavigationLink { HomeEditor() } label: { Text("Rader på Hem") } }

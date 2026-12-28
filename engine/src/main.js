@@ -8,7 +8,8 @@ import { loadExpress } from './express.js';
 import { loadKosmos } from './kosmos.js';
 import { normalize, withTimeout } from './util.js';
 
-const PROVIDER_TIMEOUT = 45000;
+const PROVIDER_TIMEOUT = 30000;
+const LOAD_TIMEOUT = 45000;
 let providers = [];
 
 const api = {
@@ -27,15 +28,16 @@ const api = {
     throw new Error('okänt format på filen');
   },
   async load({ type, text, accounts }) {
-    providers = type === 'express' ? loadExpress(JSON.parse(text), accounts) : await withTimeout(loadKosmos(text), PROVIDER_TIMEOUT, 'Paketet');
+    providers = type === 'express' ? loadExpress(JSON.parse(text), accounts) : await withTimeout(loadKosmos(text), LOAD_TIMEOUT, 'Paketet');
     if (!providers.length) throw new Error('paketet innehåller inga aktiva källor');
     return { providers: providers.map((p) => p.name), needsAppToken: type === 'kosmos' && /jwtToken/.test(text) };
   },
-  async search(q) {
+  /** `part` gets each report the moment it is ready. The answer holds them all. */
+  async search(q, part) {
     // A whole season is also a source for one episode. The right file is picked later.
     const kinds = q.type === 'episode' ? ['episode', 'season'] : [q.type];
     const active = providers.filter((p) => kinds.some((k) => p.supports(k)));
-    return { reports: await Promise.all(active.map(async (p) => {
+    const ask = async (p) => {
       const start = Date.now();
       try {
         const tries = await Promise.allSettled(kinds.filter((k) => p.supports(k)).map((type) => withTimeout(Promise.resolve().then(() => p.search({ ...q, type })), PROVIDER_TIMEOUT, p.name)));
@@ -48,14 +50,15 @@ const api = {
       } catch (e) {
         return { provider: p.name, ms: Date.now() - start, dropped: 0, sources: [], error: String(e?.message || e) };
       }
-    })) };
+    };
+    return { reports: await Promise.all(active.map(async (p) => { const r = await ask(p); part(r); return r; })) };
   },
 };
 
 globalThis.PackageEngine = {
   fireTimer, finishHttp,
   call(id, method, json) {
-    Promise.resolve().then(() => api[method](JSON.parse(json)))
+    Promise.resolve().then(() => api[method](JSON.parse(json), (r) => __host.part?.(id, JSON.stringify(r))))
       .then((r) => __host.done(id, true, JSON.stringify(r)), (e) => __host.done(id, false, String(e?.message || e)));
   },
 };

@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct SpolaApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var app = AppModel()
     @StateObject private var dock = DockState()
 
@@ -41,6 +42,12 @@ struct RootView: View {
         Group {
             if let demo { DemoView(screen: demo) } else if choosing ?? (app.profiles.count > 1) { ProfileScreen { choosing = false } }
             else { tabs.id(app.profile.id).onAppear { tab = Page(rawValue: app.preferences.startPage) ?? .home } }
+        }
+        .onAppear { Orientation.rest(app.preferences.rotation) }
+        .onChange(of: app.preferences.rotation) { Orientation.rest($0) }
+        .task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            await app.packages.warmUp()
         }
         .alert(app.notice ?? "", isPresented: Binding(get: { app.notice != nil }, set: { if !$0 { app.notice = nil } })) { Button("OK") {} }
     }
