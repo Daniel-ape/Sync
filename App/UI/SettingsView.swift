@@ -32,7 +32,7 @@ struct SettingsView: View {
                     NavigationLink { BackupView().withoutDock().toolbar(.visible, for: .navigationBar) } label: { Label("Säkerhetskopia", systemImage: "externaldrive.fill") }
                     NavigationLink { LogView().withoutDock().toolbar(.visible, for: .navigationBar) } label: { Label("Logg", systemImage: "text.alignleft") }
                 } footer: {
-                    Text("Spola innehåller inga filmer eller serier. Du väljer själv källor och ansvarar för att de är lagliga. Titlar kommer från Cinemeta, undertexter från OpenSubtitles.")
+                    Text("Sync innehåller inga filmer eller serier. Du väljer själv källor och ansvarar för att de är lagliga. Titlar kommer från Cinemeta, undertexter från OpenSubtitles.")
                 }
             }
             .movesDock()

@@ -189,6 +189,8 @@ check("counts seen episodes", binge.seen(2, of: next2) == (1, 1) && binge.seen(n
 check("episode before", next2.episode(before: next2.episodes[3])?.id == "1:2" && next2.episode(before: next2.episodes[1]) == nil)
 let saved = Backup(people: [.init(profile: .first, library: binge, preferences: Preferences())], addons: [], packages: ["https://x"])
 let loadedBackup = try JSONDecoder().decode(Backup.self, from: JSONEncoder().encode(saved))
+let oldProfile = try JSONDecoder().decode(Profile.self, from: Data(#"{"id":"main","name":"Jag","color":2}"#.utf8))
+check("older profiles still load", oldProfile.name == "Jag" && oldProfile.avatar == nil)
 check("backup round trip", loadedBackup == saved)
 let addedToList = lib.toggleList(show); let removedAgain = !lib.toggleList(show)
 check("list", addedToList && removedAgain && lib.watchlist.isEmpty)

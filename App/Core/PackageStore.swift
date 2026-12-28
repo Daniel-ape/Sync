@@ -186,7 +186,7 @@ final class PackageStore: ObservableObject {
             var reports = result.reports
             if reports.isEmpty { reports = [ProviderReport(provider: package.name, ms: 0, dropped: 0, sources: [], error: "Stöder inte \(request.type == "movie" ? "filmer" : "serier")")] }
             if package.needsAppToken == true, reports.allSatisfy({ $0.sources.isEmpty }) {
-                let text = "Paketet \(package.name) använder Synclers egen inloggningsnyckel, som Spola inte har"
+                let text = "Paketet \(package.name) använder Synclers egen inloggningsnyckel, som Sync inte har"
                 add(log: "error", text)
                 reports = [ProviderReport(provider: package.name, ms: 0, dropped: 0, sources: [], error: text)]
             }

@@ -154,9 +154,12 @@ private struct Dock: View {
             ForEach(Page.allCases) { p in
                 Button { withAnimation(.easeOut(duration: 0.25)) { tab = p } } label: {
                     Image(systemName: tab == p ? p.chosenIcon : p.icon).font(.system(size: 20, weight: tab == p ? .bold : .semibold))
-                        .foregroundStyle(Theme.paper.opacity(tab == p ? 1 : 0.8))
+                        .foregroundStyle(Theme.paper.opacity(tab == p ? 1 : 0.75))
                         .frame(width: 58, height: 48)
-                        .background { if tab == p { Capsule().fill(Theme.accent).matchedGeometryEffect(id: "chosen", in: space) } }
+                        .background {
+                            // A brighter drop of glass marks the page you are on.
+                            if tab == p { Color.clear.frame(width: 48, height: 48).liquidGlass(in: Circle(), tint: .white.opacity(0.24)).matchedGeometryEffect(id: "chosen", in: space) }
+                        }
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain).accessibilityLabel(p.name).accessibilityAddTraits(tab == p ? .isSelected : [])

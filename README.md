@@ -1,4 +1,4 @@
-# Spola
+# Sync
 
 App för iPhone och iPad (iOS 16+) som samlar filmer och serier och spelar dem från källor du själv lägger till.
 Läser provider-paket i Synclers öppna format (Express och Kosmos) och Stremio-tillägg. Fristående projekt utan koppling till Syncler.
@@ -6,7 +6,7 @@ Läser provider-paket i Synclers öppna format (Express och Kosmos) och Stremio-
 ## Få en IPA utan Mac
 1. Koden pushas till GitHub, även mappen `.github`.
 2. Öppna **Actions → Bygg IPA** och vänta tills bygget är grönt.
-3. Ladda ner **Spola**, packa upp och installera `Spola.ipa` med Sideloadly. **Skarmbilder** visar appen i simulatorn.
+3. Ladda ner **Sync**, packa upp och installera `Sync.ipa` med Sideloadly. **Skarmbilder** visar appen i simulatorn.
 
 ## Delar
 - `App/UI` skärmar och spelare (VLC för MKV med mera, Apples spelare för AirPlay)

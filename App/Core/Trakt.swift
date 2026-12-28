@@ -20,7 +20,7 @@ struct Trakt {
     init(login: TraktLogin, http: HTTP = .live) { self.login = login; self.http = http }
 
     private func call(_ method: String, _ path: String, _ body: HTTP.Body = .none, signed: Bool = true) async throws -> (JSON, Int) {
-        var headers = ["trakt-api-version": "2", "trakt-api-key": login.clientID, "Content-Type": "application/json", "User-Agent": "Spola/1.0"]
+        var headers = ["trakt-api-version": "2", "trakt-api-key": login.clientID, "Content-Type": "application/json", "User-Agent": "Sync/1.6"]
         if signed { headers["Authorization"] = "Bearer " + login.access }
         return try await http.request(method, base + path, headers: headers, body: body)
     }

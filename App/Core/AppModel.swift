@@ -100,14 +100,14 @@ final class AppModel: ObservableObject {
                           preferences: restore("preferences" + suffix(p)) ?? Preferences())
         }
         let backup = Backup(people: people, addons: addons, packages: packages.packages.map(\.source).filter { $0.hasPrefix("http") })
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Spola-kopia.json")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Sync-kopia.json")
         try JSONEncoder().encode(backup).write(to: file, options: .atomic)
         return file
     }
 
     /// Replaces profiles, lists and history here. Packages are fetched again from their links.
     func restoreBackup(_ data: Data) async throws -> String {
-        guard let backup = try? JSONDecoder().decode(Backup.self, from: data), let first = backup.people.first else { throw EngineError("Filen är ingen säkerhetskopia från Spola") }
+        guard let backup = try? JSONDecoder().decode(Backup.self, from: data), let first = backup.people.first else { throw EngineError("Filen är ingen säkerhetskopia från Sync") }
         for person in backup.people {
             try JSONEncoder().encode(person.library).write(to: libraryFile(person.profile), options: .atomic)
             store(person.preferences, "preferences" + suffix(person.profile))

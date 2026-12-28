@@ -13,6 +13,8 @@ struct Profile: Codable, Identifiable, Equatable {
     var id: String
     var name: String
     var color: Int
+    /// Name of a drawn picture. Without one the first letter is shown.
+    var avatar: String? = nil
     static let first = Profile(id: "main", name: "Jag", color: 0)
 }
 

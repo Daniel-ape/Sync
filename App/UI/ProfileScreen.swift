@@ -7,10 +7,17 @@ struct ProfileMark: View {
     let profile: Profile
     let size: CGFloat
     var body: some View {
+        if let avatar = profile.avatar, Self.avatars.contains(where: { $0.id == avatar }) {
+            Image("avatar-" + avatar).resizable().aspectRatio(contentMode: .fill).frame(width: size, height: size).clipShape(Circle())
+        } else { letter }
+    }
+    static let avatars: [(id: String, name: String)] = [("fox", "Räv"), ("owl", "Uggla"), ("robot", "Robot"), ("ghost", "Spöke"), ("axolotl", "Axolotl"), ("astronaut", "Astronaut"),
+                                                        ("panda", "Panda"), ("octopus", "Bläckfisk"), ("dragon", "Drake"), ("mushroom", "Svamp"), ("popcorn", "Popcorn"), ("bear", "Björn")]
+    private var letter: some View {
         Text(profile.name.prefix(1).uppercased())
             .font(Theme.display(size * 0.55)).foregroundStyle(Self.ink(profile.color))
             .frame(width: size, height: size)
-            .background(Color(hex: Self.colors[profile.color % Self.colors.count]), in: RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+            .background(Color(hex: Self.colors[profile.color % Self.colors.count]), in: Circle())
     }
 }
 
@@ -37,7 +44,10 @@ struct ProfileScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Spola").font(Theme.display(44)).foregroundStyle(Theme.accent)
+                        HStack(spacing: 12) {
+                            Image("logo").resizable().aspectRatio(contentMode: .fit).frame(width: 46, height: 46).accessibilityHidden(true)
+                            Text("Sync").font(.system(size: 46, weight: .heavy)).foregroundStyle(Theme.paper)
+                        }
                         Text("Vem tittar?").font(.title3).foregroundStyle(Theme.paper)
                     }
                     ForEach(app.profiles) { p in
@@ -88,16 +98,29 @@ private struct ProfileEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Namn", text: $profile.name)
-                HStack {
-                    ForEach(ProfileMark.colors.indices, id: \.self) { i in
-                        Button { profile.color = i } label: {
-                            Circle().fill(Color(hex: ProfileMark.colors[i])).frame(width: 34, height: 34)
-                                .overlay { if profile.color % ProfileMark.colors.count == i { Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(ProfileMark.ink(i)) } }
-                                .frame(maxWidth: .infinity, minHeight: 44)
+                Section {
+                    HStack { Spacer(); ProfileMark(profile: profile, size: 120); Spacer() }.listRowBackground(Color.clear)
+                }
+                Section("Namn") { TextField("Namn", text: $profile.name) }
+                Section("Bild") {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 12)], spacing: 12) {
+                        ForEach(ProfileMark.avatars, id: \.id) { a in
+                            pick(on: profile.avatar == a.id, label: a.name) { profile.avatar = a.id } content: {
+                                Image("avatar-" + a.id).resizable().aspectRatio(contentMode: .fill)
+                            }
                         }
-                        .buttonStyle(.plain).accessibilityLabel("Färg \(i + 1)")
                     }
+                    .padding(.vertical, 8)
+                }
+                Section("Eller din bokstav") {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 12)], spacing: 12) {
+                        ForEach(ProfileMark.colors.indices, id: \.self) { i in
+                            pick(on: profile.avatar == nil && profile.color % ProfileMark.colors.count == i, label: "Färg \(i + 1)") { profile.avatar = nil; profile.color = i } content: {
+                                ProfileMark(profile: Profile(id: "", name: profile.name.isEmpty ? "?" : profile.name, color: i), size: 62)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 8)
                 }
                 if profile.id != Profile.first.id && app.profiles.contains(where: { $0.id == profile.id }) {
                     Button("Ta bort profilen med lista och historik", role: .destructive) { app.remove(profile); dismiss() }
@@ -109,5 +132,13 @@ private struct ProfileEditor: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Spara") { app.save(profile); dismiss() }.disabled(profile.name.trimmingCharacters(in: .whitespaces).isEmpty) }
             }
         }
+    }
+
+    private func pick<C: View>(on: Bool, label: String, action: @escaping () -> Void, @ViewBuilder content: () -> C) -> some View {
+        Button(action: action) {
+            content().frame(width: 62, height: 62).clipShape(Circle())
+                .overlay { Circle().strokeBorder(on ? Theme.accent : Color.clear, lineWidth: 4) }
+        }
+        .buttonStyle(.plain).accessibilityLabel(label).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
