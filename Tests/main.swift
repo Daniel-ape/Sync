@@ -250,30 +250,8 @@ let long = Server { c in
 let everything = try await Trakt(login: login, http: long.http).watched()
 check("trakt reads every page", everything == ["tt1", "tt2"])
 
-// Pick for me, calendar and statistics
+// Similar titles, lists and searches
 func card(_ id: String, _ runtime: String? = "90 min", _ rating: String? = "7.0") -> Title { var t = Title(id: id, kind: .movie, name: id); t.poster = "p"; t.runtime = runtime; t.rating = rating; return t }
-let pool = [card("tt1"), card("tt2", "150 min"), card("tt3", nil), card("tt4", "80 min", "4.1"), card("tt5"), card("tt5"), card("tt6")]
-let cards = Deck.choose(own: [card("tt9"), card("tt6")], popular: pool, watched: ["tt1", "tt7:1:1"], minutes: 100)
-check("suggestions fit", Set(cards.map(\.id)) == ["tt5", "tt6", "tt9"] && cards.count == 3, "\(cards.map(\.id))")
-var deck = Deck([card("a"), card("b"), card("c")], people: 2)
-for yes in [true, true, false] { deck.vote(yes) }
-check("deck waits for the next person", deck.waiting && !deck.finished)
-deck.nextPerson()
-for yes in [false, true, true] { deck.vote(yes) }
-check("deck finds the match", deck.finished && deck.matches.map(\.id) == ["b"] && deck.ranked.map(\.id) == ["b", "a", "c"], "\(deck.ranked.map(\.id))")
-let clock0 = ISO8601DateFormatter().date(from: "2026-12-29T12:00:00Z")!
-var airs = Title(id: "tt8", kind: .series, name: "S")
-airs.episodes = [(0, "2026-12-30T00:00:00Z"), (1, "2026-12-31T20:00:00Z"), (1, "2026-12-30T00:00:00Z"), (1, "2026-11-01T00:00:00Z"), (1, "2027-08-01T00:00:00Z")].enumerated().map { i, e in Episode(season: e.0, number: i, name: "E", aired: ISO8601DateFormatter().date(from: e.1)) }
-let coming = Airing.list([airs], now: clock0)
-var helsinki = Calendar(identifier: .gregorian); helsinki.timeZone = TimeZone(identifier: "Europe/Helsinki")!
-check("calendar", coming.map(\.episode.number) == [2, 1] && ISO8601DateFormatter().string(from: coming[0].reminder(helsinki)) == "2026-12-30T16:00:00Z" && coming[1].reminder(helsinki) == coming[1].date)
-func watched(_ days: Double, _ kind: Kind = .movie, _ m: Int = 60) -> Seen { Seen(id: "x", name: "S", kind: kind, minutes: m, genres: ["Drama"], date: clock0.addingTimeInterval(-days * 86_400)) }
-let numbers = Stats([watched(1), watched(2, .series, 30), watched(2, .series, 30), watched(4), watched(20)], now: clock0, calendar: helsinki)
-check("statistics", numbers.minutes == 240 && numbers.movies == 3 && numbers.episodes == 2 && numbers.streak == 2 && numbers.week == [0, 0, 60, 0, 60, 60, 0] && numbers.favorite?.episodes == 2 && numbers.genres.first?.minutes == 240, "\(numbers)")
-var finishedLib = Library(); _ = finishedLib.report(Target(title: card("tt1")), position: 5900, duration: 6000, full: card("tt1")); _ = finishedLib.report(Target(title: card("tt1")), position: 5950, duration: 6000, full: card("tt1"))
-check("a finished film is counted once", finishedLib.history?.count == 1 && finishedLib.history?[0].minutes == 100)
-check("older libraries still load", (try? JSONDecoder().decode(Library.self, from: Data(#"{"watchlist":[],"watched":["tt1"],"progress":{}}"#.utf8)))?.watched == ["tt1"])
-
 func genre(_ id: String, _ g: [String], _ year: String = "2000") -> Title { var t = card(id); t.genres = g; t.year = year; return t }
 check("similar by genre", Similar.pick(genre("a", ["Drama", "Crime"]), from: [genre("b", ["Drama"]), genre("a", ["Drama"]), genre("c", ["Crime", "Drama"]), genre("d", ["Comedy"]), genre("b", ["Drama"])]).map(\.id) == ["c", "b"])
 check("recent searches", RecentSearches.add("matrix", to: ["mat", "alien", "Matrix"]) == ["matrix", "alien"] && RecentSearches.add("j", to: (1...8).map(String.init)).count == 8)

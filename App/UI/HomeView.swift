@@ -18,7 +18,6 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     if width == .regular { WideHero(titles: featured) }
                     else if let first = featured.first { Hero(title: first) }
-                    if finished || !loaded.isEmpty { QuickRow().padding(.top, featured.isEmpty ? 90 : 0) }
                     if app.services.isEmpty && !loaded.isEmpty { setup }
                     ForEach(app.preferences.home) { row($0) }
                     if loaded.isEmpty {

@@ -69,19 +69,7 @@ final class AppModel: ObservableObject {
         return full
     }
 
-    // MARK: Pick for me and the calendar
-
-    func suggestions(kind: Kind?, mood: Mood, minutes: Int?) async throws -> [Title] {
-        let kinds = kind.map { [$0] } ?? Kind.allCases
-        let genres: [String?] = mood.genres.isEmpty ? [nil] : mood.genres
-        var popular: [Title] = [], problem: Error?
-        for k in kinds { for g in genres { for start in [0, 50] {
-            do { popular += try await catalog.list(k, .popular, genre: g, skip: start) } catch { problem = error }
-        } } }
-        if popular.isEmpty, let problem { throw problem }
-        let own = library.watchlist.filter { t in kinds.contains(t.kind) && (mood.genres.isEmpty || t.genres.contains(where: mood.genres.contains)) }
-        return Deck.choose(own: own, popular: popular, watched: library.watched.union(library.progress.keys), minutes: minutes)
-    }
+    // MARK: Similar titles
 
     /// Titles like this one: from TMDB or Trakt when connected, otherwise by genre.
     func similar(_ title: Title) async -> [Title] {
@@ -92,27 +80,6 @@ final class AppModel: ObservableObject {
         var pool: [Title] = []
         for genre in title.genres.prefix(2) { pool += (try? await catalog.list(title.kind, .popular, genre: genre)) ?? [] }
         return Similar.pick(title, from: pool)
-    }
-
-    /// New episodes of every series in the list or being watched.
-    func airings() async -> [Airing] {
-        var seen = Set<String>()
-        let series = (library.watchlist + library.continueWatching.map(\.target.title)).filter { $0.kind == .series && seen.insert($0.id).inserted }.prefix(80)
-        var full: [Title] = []
-        for start in stride(from: 0, to: series.count, by: 6) {
-            await withTaskGroup(of: Title?.self) { group in
-                for t in series[start..<min(start + 6, series.count)] { group.addTask { try? await self.fullTitle(t) } }
-                for await t in group { if let t { full.append(t) } }
-            }
-        }
-        return Airing.list(full)
-    }
-
-    func refreshReminders() async {
-        guard preferences.episodeAlerts else { return }
-        let list = await airings()
-        // Nothing back can also mean no internet. Then the old reminders are better than none.
-        if !list.isEmpty { await Reminders.schedule(list) }
     }
 
     // MARK: Library, mirrored to Trakt when connected

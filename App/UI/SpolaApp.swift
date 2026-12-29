@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct SpolaApp: App {
@@ -48,9 +49,10 @@ struct RootView: View {
         .onAppear { Orientation.rest(app.preferences.rotation) }
         .onChange(of: app.preferences.rotation) { Orientation.rest($0) }
         .task {
+            // Version 2.0 to 2.2 could set episode alerts. The calendar is gone, so they must not go off.
+            UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             await app.packages.warmUp()
-            await app.refreshReminders()
         }
         .alert(app.notice ?? "", isPresented: Binding(get: { app.notice != nil }, set: { if !$0 { app.notice = nil } })) { Button("OK") {} }
     }

@@ -62,7 +62,6 @@ struct Preferences: Codable, Equatable {
     // Playback
     var autoPlay = false
     var prefetch = true
-    var episodeAlerts = false
     var listOrder = "added"
     var searches: [String] = []
     var autoNext = true
@@ -98,7 +97,7 @@ struct Preferences: Codable, Equatable {
         read(.hideHEVC, &hideHEVC); read(.onlyCached, &onlyCached); read(.sortBy, &sortBy); read(.autoPlay, &autoPlay); read(.autoNext, &autoNext)
         read(.resume, &resume); read(.skip, &skip); read(.speed, &speed); read(.audioLanguage, &audioLanguage); read(.externalPlayer, &externalPlayer)
         read(.subtitleLanguage, &subtitleLanguage); read(.autoSubtitles, &autoSubtitles); read(.subtitleSize, &subtitleSize)
-        read(.posterSize, &posterSize); read(.startPage, &startPage); read(.hiddenRows, &hiddenRows); read(.homeRows, &homeRows); read(.prefetch, &prefetch); read(.episodeAlerts, &episodeAlerts); read(.listOrder, &listOrder); read(.searches, &searches); read(.rotation, &rotation)
+        read(.posterSize, &posterSize); read(.startPage, &startPage); read(.hiddenRows, &hiddenRows); read(.homeRows, &homeRows); read(.prefetch, &prefetch); read(.listOrder, &listOrder); read(.searches, &searches); read(.rotation, &rotation)
         hiddenRows = hiddenRows.map(OldNames.english)
         homeRows = homeRows?.map { row in var row = row; row.name = OldNames.english(row.name); return row }
     }
