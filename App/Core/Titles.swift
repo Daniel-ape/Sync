@@ -81,13 +81,6 @@ struct Target: Codable, Hashable, Identifiable {
     /// Files opened straight from the cloud have no catalog entry.
     var isCatalog: Bool { title.id.hasPrefix("tt") }
     var label: String { episode.map { "\($0.code) · \($0.name)" } ?? title.year ?? "" }
-
-    var request: SearchRequest {
-        let ids = ProviderIds(imdb: title.id, tmdb: title.tmdb, tvdb: title.tvdb)
-        return SearchRequest(type: episode == nil ? "movie" : "episode", title: title.name, year: title.firstYear,
-                             ids: episode == nil ? ids : nil, showIds: episode == nil ? nil : ids,
-                             season: episode?.season, episode: episode?.number, episodeTitle: episode?.name)
-    }
 }
 
 /// Film and series information from Stremio's open Cinemeta service. No key needed.

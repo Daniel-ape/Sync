@@ -187,13 +187,9 @@ private struct SourceList: View {
     }
 
     @ViewBuilder private var nothing: some View {
-        let on = app.packages.packages.filter(\.enabled).count + app.addons.filter { $0.enabled && $0.streams }.count
+        let on = app.addons.filter { $0.enabled && $0.streams }.count
         if on == 0 {
-            #if STORE
             Message(icon: "puzzlepiece", heading: "No addons yet", text: "Add an addon that provides sources in Settings, Addons.")
-            #else
-            Message(icon: "shippingbox", heading: "No sources added", text: "Add an addon or a package in Settings. TorBox plays the files but does not find them.")
-            #endif
         } else if finder.all.isEmpty {
             Message(icon: "tray", heading: "No sources", text: "Below you can see what each source answered.")
         } else {

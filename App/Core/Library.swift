@@ -24,6 +24,7 @@ struct Backup: Codable, Equatable {
     var version = 1
     var people: [Person]
     var addons: [Addon]
+    /// Always empty. Kept so that backups can move between this and older versions.
     var packages: [String]
 }
 

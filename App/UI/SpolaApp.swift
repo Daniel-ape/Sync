@@ -22,7 +22,7 @@ struct SpolaApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(app)
-                .environmentObject(app.packages)
+                .environmentObject(app.log)
                 .environmentObject(dock)
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
@@ -51,8 +51,6 @@ struct RootView: View {
         .task {
             // Version 2.0 to 2.2 could set episode alerts. The calendar is gone, so they must not go off.
             UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            await app.packages.warmUp()
         }
         .alert(app.notice ?? "", isPresented: Binding(get: { app.notice != nil }, set: { if !$0 { app.notice = nil } })) { Button("OK") {} }
     }
@@ -235,9 +233,6 @@ private struct DemoView: View {
         case "cloud": CloudView().overlay(alignment: .top) { Dock(tab: .constant(.cloud)) {} }
         case "toplist": NavigationStack { ShelfView(shelf: .catalog("Top rated popular series", .series, .rated)) }
         case "settings": SettingsView()
-        #if !STORE
-        case "packages": NavigationStack { PackagesView() }
-        #endif
         default: HomeView(openSettings: {})
         }
     }

@@ -378,7 +378,7 @@ private struct VLCPlayerScreen: View {
         if let t = model.subtitles.first(where: { Language.matches($0.name, p.subtitleLanguage) }) { return model.pickSubtitle(t.id) }
         for _ in 0..<10 where found.isEmpty { try? await Task.sleep(nanoseconds: 500_000_000) }
         if let s = found.first(where: { $0.lang == p.subtitleLanguage }) {
-            do { try await model.fetch(s) } catch { app.packages.add(log: "warn", "Subtitles: \(error.localizedDescription)") }
+            do { try await model.fetch(s) } catch { app.log.add("warn", "Subtitles: \(error.localizedDescription)") }
         }
     }
 
