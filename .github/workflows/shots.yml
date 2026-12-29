@@ -25,7 +25,8 @@ jobs:
           xcodebuild -project Spola.xcodeproj -scheme Spola -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath sim CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS=x86_64 build > sim.log 2>&1 \
             || { grep -E "error:|fatal" sim.log | sort -u | head -40; tail -20 sim.log; exit 1; }
           app=$(ls -d sim/Build/Products/Debug-iphonesimulator/Spola.app)
-          for d in "iphone $phone" "ipad $pad"; do
+          curl -sIL https://download.blender.org/durian/movies/Sintel.2010.720p.mkv | head -20
+          for d in "ipad $pad"; do
             set -- $d
             [ -n "${2:-}" ] || continue
             xcrun simctl boot "$2"; xcrun simctl bootstatus "$2" -b > /dev/null
@@ -33,6 +34,15 @@ jobs:
             for s in $(cat .github/shots.txt); do
               name=${s%%[0-9]*}; [ "$1" = ipad ] && [ "$name" = home ] && name=ipad
               args="-demo $name"; [ "$name" = start ] && args=""
+              case $name in player*)
+                xcrun simctl launch --terminate-running-process --console-pty "$2" app.spola.ios $args > vlc.txt 2>&1 & sleep 50
+                echo "VLCLOG $s"; grep -viE "nw_|boringssl" vlc.txt | cut -c1-220 | head -120; echo "ENDVLC"
+                for n in 1 2 3 4 5 6; do
+                  xcrun simctl io "$2" screenshot full.png > /dev/null 2>&1; sips -Z 900 -s format jpeg -s formatOptions 60 full.png --out p.jpg > /dev/null
+                  echo "SHOT $1-$s-$n"; base64 -i p.jpg | fold -w 1000; echo "ENDSHOT"; sleep 6
+                done
+                continue;;
+              esac
               pid=$(xcrun simctl launch --terminate-running-process "$2" app.spola.ios $args | awk '{print $NF}') || true
               sleep 25
               if kill -0 "$pid" 2>/dev/null; then echo "ALIVE $1-$s"; else echo "CRASHED $1-$s"; fi
@@ -46,10 +56,6 @@ jobs:
                 sips -Z 1000 -s format jpeg -s formatOptions 60 full.png --out small.jpg > /dev/null
                 echo "LATER $(stat -f %z small.jpg)"
               fi
-              case $name in player*) for n in 1 2 3 4 5; do
-                xcrun simctl io "$2" screenshot full.png > /dev/null 2>&1; sips -Z 800 -s format jpeg -s formatOptions 55 full.png --out p.jpg > /dev/null
-                echo "SHOT $1-$s-$n"; base64 -i p.jpg | fold -w 1000; echo "ENDSHOT"; sleep 5
-              done;; esac
               echo "SHOT $1-$s"; base64 -i small.jpg | fold -w 1000; echo "ENDSHOT"
             done
             xcrun simctl shutdown "$2"

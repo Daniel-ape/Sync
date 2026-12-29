@@ -155,9 +155,13 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         super.init()
     }
     private static func make(_ size: Int, _ lift: Int, _ screen: Double) -> VLCMediaPlayer {
-        VLCMediaPlayer(options: ["--freetype-rel-fontsize=\(size)", "--sub-margin=\(Int(screen) * lift / 100)",
-                                        // White text on a solid black box.
-                                        "--freetype-color=16777215", "--freetype-background-color=0", "--freetype-background-opacity=255"])
+        var options = ["--freetype-rel-fontsize=\(size)",
+                       // White text on a solid black box.
+                       "--freetype-color=16777215", "--freetype-background-color=0", "--freetype-background-opacity=255"]
+        if lift > 0 { options.append("--sub-margin=\(Int(screen) * lift / 100)") }
+        let player: VLCMediaPlayer = VLCMediaPlayer(options: options)
+        if UserDefaults.standard.string(forKey: "demo") != nil { player.libraryInstance.debugLogging = true }
+        return player
     }
 
     /// VLC reads the position only when it starts, so the film is opened again at the same place.
