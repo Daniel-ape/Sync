@@ -25,7 +25,7 @@ jobs:
           xcodebuild -project Spola.xcodeproj -scheme Spola -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath sim CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS=x86_64 build > sim.log 2>&1 \
             || { grep -E "error:|fatal" sim.log | sort -u | head -40; tail -20 sim.log; exit 1; }
           app=$(ls -d sim/Build/Products/Debug-iphonesimulator/Spola.app)
-          for d in "ipad $pad" "iphone $phone"; do
+          for d in "iphone $phone"; do
             set -- $d
             [ -n "${2:-}" ] || continue
             xcrun simctl boot "$2"; xcrun simctl bootstatus "$2" -b > /dev/null
@@ -38,6 +38,14 @@ jobs:
               if kill -0 "$pid" 2>/dev/null; then echo "ALIVE $1-$s"; else echo "CRASHED $1-$s"; fi
               xcrun simctl io "$2" screenshot full.png > /dev/null 2>&1
               sips -Z 1000 -s format jpeg -s formatOptions 60 full.png --out small.jpg > /dev/null
+              if [ $(stat -f %z small.jpg) -lt 16000 ]; then
+                echo "BLACK $1-$s"; sample "$pid" 2 -file sample.txt > /dev/null 2>&1; grep -A45 "Call graph" sample.txt | cut -c1-180
+                xcrun simctl spawn "$2" log show --last 1m --style compact --predicate "processID == $pid AND messageType >= 16" 2>/dev/null | tail -15 | cut -c1-260
+                xcrun simctl spawn "$2" log show --last 2m --style compact --predicate 'process == "SpringBoard" AND eventMessage CONTAINS "app.spola.ios"' 2>/dev/null | tail -40 | cut -c1-260
+                sleep 30; xcrun simctl io "$2" screenshot full.png > /dev/null 2>&1
+                sips -Z 1000 -s format jpeg -s formatOptions 60 full.png --out small.jpg > /dev/null
+                echo "LATER $(stat -f %z small.jpg)"
+              fi
               echo "SHOT $1-$s"; base64 -i small.jpg | fold -w 1000; echo "ENDSHOT"
             done
             xcrun simctl shutdown "$2"
