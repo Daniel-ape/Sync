@@ -137,17 +137,17 @@ struct Catalog {
     }
 
     static func title(_ m: JSON, _ kind: Kind) -> Title? {
-        guard let id = m["imdb_id"].string ?? m["id"].string, id.hasPrefix("tt"), let name = m["name"].string else { return nil }
+        guard let id = m["imdb_id"].string ?? m["id"].string, id.hasPrefix("tt"), let name = m["name"].string.map(plain) else { return nil }
         var t = Title(id: id, kind: kind, name: name)
         t.year = (m["releaseInfo"].string ?? m["year"].string).map { $0.hasSuffix("–") || $0.hasSuffix("-") ? String($0) : $0 }
         t.poster = m["poster"].string
         t.background = m["background"].string
         t.logo = m["logo"].string
-        t.overview = m["description"].string
+        t.overview = m["description"].string.map(plain).flatMap { ["plot unknown.", "n/a", ""].contains($0.lowercased()) ? nil : $0 }
         t.rating = m["imdbRating"].string
         t.runtime = m["runtime"].string
         t.genres = m["genres"].strings.isEmpty ? m["genre"].strings : m["genres"].strings
-        t.cast = m["cast"].strings
+        t.cast = m["cast"].strings.map(plain)
         var clips = Set<String>()
         t.trailers = m["trailers"].array.compactMap { $0["source"].string }.filter { clips.insert($0).inserted }
         t.directors = names(m["director"])
@@ -160,16 +160,22 @@ struct Catalog {
         if kind == .series {
             t.episodes = m["videos"].array.compactMap { v in
                 guard let season = v["season"].int, let number = v["number"].int ?? v["episode"].int else { return nil }
-                return Episode(season: season, number: number, name: v["name"].string ?? v["title"].string ?? "Episode \(number)",
-                               overview: v["overview"].string ?? v["description"].string, thumbnail: v["thumbnail"].string,
+                return Episode(season: season, number: number, name: (v["name"].string ?? v["title"].string).map(plain) ?? "Episode \(number)",
+                               overview: (v["overview"].string ?? v["description"].string).map(plain), thumbnail: v["thumbnail"].string,
                                aired: (v["firstAired"].string ?? v["released"].string).flatMap(date))
             }
         }
         return t
     }
 
+    /// The catalog sometimes writes signs as web codes, like O&apos;Dea.
+    static func plain(_ text: String) -> String {
+        guard text.contains("&") else { return text }
+        return [("&apos;", "'"), ("&#39;", "'"), ("&quot;", "\""), ("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " "), ("&amp;", "&")].reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
+    }
+
     /// People come as a list or as one line of text.
-    private static func names(_ j: JSON) -> [String] { j.array.isEmpty ? j.string.map { [$0] } ?? [] : j.strings }
+    private static func names(_ j: JSON) -> [String] { (j.array.isEmpty ? j.string.map { [$0] } ?? [] : j.strings).map(plain) }
 
     static func date(_ text: String) -> Date? {
         let f = DateFormatter()

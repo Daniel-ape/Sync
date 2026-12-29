@@ -257,6 +257,8 @@ check("similar by genre", Similar.pick(genre("a", ["Drama", "Crime"]), from: [ge
 check("recent searches", RecentSearches.add("matrix", to: ["mat", "alien", "Matrix"]) == ["matrix", "alien"] && RecentSearches.add("j", to: (1...8).map(String.init)).count == 8)
 check("list order", ListOrder.sort([genre("b", [], "1999"), genre("a", [], "2020–")], "year").map(\.id) == ["a", "b"] && ListOrder.sort([card("x", nil, "5"), card("y", nil, "8")], "rating").map(\.id) == ["y", "x"])
 
+check("web codes in names", Catalog.plain("Judith O&apos;Dea &amp; Co") == "Judith O'Dea & Co" && Catalog.plain("Tom & Jerry") == "Tom & Jerry")
+
 // Home rows
 check("home starts with the standard rows", Preferences().home == HomeEntry.standard && Set(HomeEntry.standard.map(\.id)).count == HomeEntry.standard.count)
 var mineHome = Preferences(); mineHome.hiddenRows = ["Action"]

@@ -164,13 +164,13 @@ private struct WideHero: View {
                         if let text = title.overview { Text(text).font(.subheadline).foregroundStyle(Theme.paper.opacity(0.88)).lineLimit(2) }
                     }
                     .frame(maxWidth: 430, alignment: .leading)
-                    .padding(.leading, 28)
+                    .padding(.leading, 28).padding(.bottom, 18)
                     .id(title.id).transition(.opacity)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(Press(depth: 0.99))
-            .overlay(alignment: .bottomTrailing) { dots.padding(.trailing, 28).padding(.bottom, 4) }
+            .overlay(alignment: .bottomTrailing) { dots.padding(.trailing, 28).padding(.bottom, 8) }
             .onReceive(turn) { _ in if !titles.isEmpty { withAnimation(.easeInOut(duration: 0.9)) { index = (index + 1) % titles.count } } }
         }
     }
@@ -191,7 +191,7 @@ private struct Hero: View {
                         if let text = title.overview { Text(text).font(.subheadline).foregroundStyle(Theme.paper.opacity(0.85)).lineLimit(2).multilineTextAlignment(.leading) }
                     }
                     .pageSides()
-                    .frame(maxWidth: 560, alignment: .leading)
+                    .frame(maxWidth: 560, alignment: .leading).padding(.bottom, 12)
                 }
         }
         .buttonStyle(Press())
@@ -203,9 +203,13 @@ struct TitleArt: View {
     let size: CGFloat
     var body: some View {
         AsyncImage(url: title.logo.flatMap(Web.url)) { phase in
-            if let image = phase.image { image.resizable().aspectRatio(contentMode: .fit).accessibilityLabel(title.name) } else {
-                Text(title.name).font(Theme.display(size)).foregroundStyle(Theme.paper).multilineTextAlignment(.leading).minimumScaleFactor(0.6)
+            // Always down in the left corner of its space, in line with the text under it.
+            Group {
+                if let image = phase.image { image.resizable().aspectRatio(contentMode: .fit).accessibilityLabel(title.name).transition(.opacity) } else {
+                    Text(title.name).font(Theme.display(size)).foregroundStyle(Theme.paper).multilineTextAlignment(.leading).minimumScaleFactor(0.6)
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         }
     }
 }
