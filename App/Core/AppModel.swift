@@ -19,7 +19,10 @@ final class AppModel: ObservableObject {
     /// The first profile keeps the plain names, the others get their own files and keys.
     private var suffix: String { profile.id == Profile.first.id ? "" : "." + profile.id }
     private var libraryFile: URL { folder.appendingPathComponent("library\(suffix).json") }
-    private var details: [String: Title] = [:]
+    private var details: [String: (title: Title, read: Date)] = [:]
+    /// Files are written in order on their own queue, so that playback and scrolling never wait for them.
+    private let disk = DispatchQueue(label: "library", qos: .utility)
+    private var renewing: Task<TraktLogin, Error>?
 
     init() {
         folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -33,6 +36,8 @@ final class AppModel: ObservableObject {
     // MARK: Profiles. Each has its own library, preferences and Trakt login. Debrid and addons are shared.
 
     func select(_ new: Profile) {
+        settle()
+        renewing = nil
         profile = new
         UserDefaults.standard.set(new.id, forKey: "profile")
         library = (try? Data(contentsOf: libraryFile)).flatMap { try? JSONDecoder().decode(Library.self, from: $0) } ?? Library()
@@ -49,6 +54,7 @@ final class AppModel: ObservableObject {
     func remove(_ old: Profile) {
         guard profiles.count > 1, old.id != Profile.first.id else { return }
         if profile.id == old.id { select(profiles[0]) }
+        settle()
         profiles.removeAll { $0.id == old.id }
         store(profiles, "profiles")
         try? FileManager.default.removeItem(at: folder.appendingPathComponent("library.\(old.id).json"))
@@ -58,14 +64,20 @@ final class AppModel: ObservableObject {
 
     private func store<T: Encodable>(_ value: T, _ key: String) { UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: key) }
     private func restore<T: Decodable>(_ key: String) -> T? { UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
-    private func saveLibrary() { try? JSONEncoder().encode(library).write(to: libraryFile, options: .atomic) }
+    private func saveLibrary() {
+        let copy = library, file = libraryFile
+        disk.async { try? JSONEncoder().encode(copy).write(to: file, options: .atomic) }
+    }
+    /// Waits until everything is on disk, before a file is read or replaced.
+    private func settle() { disk.sync {} }
 
     // MARK: Titles
 
     func fullTitle(_ title: Title) async throws -> Title {
-        if let ready = details[title.id] { return ready }
+        // Read again after some hours, so new episodes show up in an app that is never closed.
+        if let ready = details[title.id], Date().timeIntervalSince(ready.read) < 4 * 3600 { return ready.title }
         let full = try await catalog.details(title.id, title.kind)
-        details[title.id] = full
+        details[title.id] = (full, Date())
         return full
     }
 
@@ -109,6 +121,7 @@ final class AppModel: ObservableObject {
 
     func makeBackup() throws -> URL {
         saveLibrary()
+        settle()
         let people = profiles.map { p in
             Backup.Person(profile: p, library: (try? Data(contentsOf: libraryFile(p))).flatMap { try? JSONDecoder().decode(Library.self, from: $0) } ?? Library(),
                           preferences: restore("preferences" + suffix(p)) ?? Preferences())
@@ -122,6 +135,7 @@ final class AppModel: ObservableObject {
     /// Replaces profiles, lists and history here.
     func restoreBackup(_ data: Data) async throws -> String {
         guard let backup = try? JSONDecoder().decode(Backup.self, from: data), let first = backup.people.first else { throw EngineError("This file is not a Sync backup") }
+        settle()
         for person in backup.people {
             try JSONEncoder().encode(person.library).write(to: libraryFile(person.profile), options: .atomic)
             store(person.preferences, "preferences" + suffix(person.profile))
@@ -170,7 +184,11 @@ final class AppModel: ObservableObject {
 
     private func traktClient() async throws -> Trakt? {
         guard let login = trakt, login.isConnected else { return nil }
-        let fresh = try await Trakt(login: login).refreshed()
+        // Several rows can ask at the same time. A renewal works only once, so they share it.
+        let work = renewing ?? Task { try await Trakt(login: login).refreshed() }
+        renewing = work
+        defer { if renewing == work { renewing = nil } }
+        let fresh = try await work.value
         if fresh != login, trakt == login { setTrakt(fresh) }
         return Trakt(login: fresh)
     }
@@ -323,8 +341,13 @@ final class AppModel: ObservableObject {
     func subtitles(_ target: Target) async -> [Subtitle] {
         guard target.isCatalog else { return [] }
         var all: [Subtitle] = []
-        for base in addons.filter({ $0.enabled && $0.subtitles }).map(\.base) + [AddonClient.openSubtitles] {
-            if let found = try? await AddonClient().subtitles(base, target) { all += found }
+        let places = addons.filter { $0.enabled && $0.subtitles }.map(\.base) + [AddonClient.openSubtitles]
+        await withTaskGroup(of: (Int, [Subtitle]).self) { group in
+            for (i, base) in places.enumerated() { group.addTask { (i, (try? await AddonClient().subtitles(base, target)) ?? []) } }
+            var parts: [(Int, [Subtitle])] = []
+            for await part in group { parts.append(part) }
+            var seen = Set<String>()
+            all = parts.sorted { $0.0 < $1.0 }.flatMap(\.1).filter { seen.insert($0.url).inserted }
         }
         let first = preferences.subtitleLanguage
         let rank = { (s: Subtitle) in s.lang == first ? 0 : s.lang == "eng" ? 1 : 2 }

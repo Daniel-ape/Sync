@@ -287,6 +287,9 @@ let stremioRows = try await AddonClient(http: stremio.http).catalogs("https://a.
 check("add-on catalogs", stremioRows.map(\.name) == ["Topp: movies"] && stremioRows[0].path == "https://a.b/catalog/movie/top")
 let waiting = try await Trakt(login: login, http: tr.http).poll(DeviceCode(code: "x", userCode: "y", page: "", interval: 5, expires: Date()))
 check("trakt waits for approval", waiting == nil)
+check("sizes", AddonClient.size("1,5 GB") == 1.5 * 1_073_741_824 && AddonClient.size("700 MiB") == 700 * 1_048_576 && AddonClient.size("1080p") == nil)
+let twice = Server { _ in (200, #"{"meta":{"id":"tt1","name":"S","videos":[{"season":1,"number":1,"name":"A"},{"season":1,"number":1,"name":"A"}]}}"#) }
+check("same episode once", try await Catalog(http: twice.http).details("tt1", .series).episodes.count == 1)
 
 print("\(ok) klarade, \(bad) fel")
 exit(bad == 0 ? 0 : 1)

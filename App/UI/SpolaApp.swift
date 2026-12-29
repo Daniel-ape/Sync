@@ -34,6 +34,7 @@ struct RootView: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var dock: DockState
     @State private var tab = Page.home
+    @State private var visited: Set<Page> = []
     @Environment(\.horizontalSizeClass) private var width
     @State private var choosing: Bool?
     @State private var starting = UserDefaults.standard.string(forKey: "demo") == nil
@@ -43,7 +44,7 @@ struct RootView: View {
     var body: some View {
         Group {
             if let demo { DemoView(screen: demo) } else if choosing ?? (app.profiles.count > 1) { ProfileScreen { choosing = false } }
-            else { tabs.id(app.profile.id).onAppear { tab = Page(rawValue: app.preferences.startPage) ?? .home } }
+            else { tabs.id(app.profile.id).onAppear { tab = Page(rawValue: app.preferences.startPage) ?? .home; visited = [tab] } }
         }
         .overlay { if starting { StartAnimation { withAnimation(.easeOut(duration: 0.35)) { starting = false } }.transition(.opacity) } }
         .onAppear { Orientation.rest(app.preferences.rotation) }
@@ -58,13 +59,25 @@ struct RootView: View {
     @ViewBuilder private var tabs: some View {
         if width == .regular {
             // Every page runs full height under the floating dock. Only a soft shade keeps the clock readable.
-            ZStack { page(tab).id(tab).transition(.opacity) }.animation(.easeOut(duration: 0.22), value: tab).overlay(alignment: .top) {
+            // Pages you have been to stay as you left them, instead of loading from the start again.
+            ZStack {
+                ForEach(Page.allCases.filter { $0 == tab || visited.contains($0) }) { p in
+                    page(p).opacity(p == tab ? 1 : 0).allowsHitTesting(p == tab).accessibilityHidden(p != tab).zIndex(p == tab ? 1 : 0)
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: tab)
+            .onAppear { visited.insert(tab) }
+            .onChange(of: tab) { visited.insert($0); dock.set(false) }
+            .overlay(alignment: .top) {
                 ZStack(alignment: .top) {
                     if tab != .home {
                         LinearGradient(colors: [Theme.ink.opacity(0.9), Theme.ink.opacity(0)], startPoint: .top, endPoint: .bottom)
                             .frame(height: 44).ignoresSafeArea(edges: .top).allowsHitTesting(false)
                     }
-                    if !dock.hidden { Dock(tab: $tab) { choosing = true }.transition(.move(edge: .top).combined(with: .opacity)) }
+                    if !dock.hidden { Dock(tab: Binding(get: { tab }, set: { new in
+                        // A tap on the page you are on goes back to its start.
+                        if new == tab { dock.again(new) } else { tab = new }
+                    })) { choosing = true }.transition(.move(edge: .top).combined(with: .opacity)) }
                 }
             }
         } else {
@@ -99,6 +112,9 @@ enum Page: String, CaseIterable, Identifiable {
 @MainActor
 final class DockState: ObservableObject {
     @Published private(set) var hidden = false
+    /// Counts taps on the page that is already open.
+    @Published private(set) var taps: [Page: Int] = [:]
+    func again(_ page: Page) { taps[page, default: 0] += 1 }
     func set(_ value: Bool) {
         guard value != hidden else { return }
         withAnimation(.easeOut(duration: 0.25)) { hidden = value }
@@ -128,6 +144,13 @@ private struct MovesDock: ViewModifier {
     }
 }
 
+private struct BackToStart: ViewModifier {
+    @EnvironmentObject private var dock: DockState
+    let page: Page
+    @Binding var path: NavigationPath
+    func body(content: Content) -> some View { content.onChange(of: dock.taps[page]) { _ in path = NavigationPath() } }
+}
+
 private struct WithoutDock: ViewModifier {
     @EnvironmentObject private var dock: DockState
     func body(content: Content) -> some View { content.onAppear { dock.set(true) } }
@@ -147,6 +170,7 @@ struct PageTitle: View {
 extension View {
     /// Put directly on a page's vertical scroll view or list.
     func movesDock() -> some View { modifier(MovesDock()) }
+    func backToStart(_ page: Page, _ path: Binding<NavigationPath>) -> some View { modifier(BackToStart(page: page, path: path)) }
     /// For pages with their own title bar and back button, where the dock would be in the way.
     func withoutDock() -> some View { modifier(WithoutDock()) }
 }

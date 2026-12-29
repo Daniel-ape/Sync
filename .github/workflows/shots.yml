@@ -31,12 +31,16 @@ jobs:
             xcrun simctl boot "$2"; xcrun simctl bootstatus "$2" -b > /dev/null
             xcrun simctl install "$2" "$app"
             for s in $(cat .github/shots.txt); do
-              name=$s; [ "$1" = ipad ] && [ "$s" = home ] && name=ipad
-              xcrun simctl launch --terminate-running-process "$2" app.spola.ios -demo $name || true
-              sleep 40
+              name=${s%%[0-9]*}; [ "$1" = ipad ] && [ "$name" = home ] && name=ipad
+              args="-demo $name"; [ "$name" = start ] && args=""
+              pid=$(xcrun simctl launch --terminate-running-process "$2" app.spola.ios $args | awk '{print $NF}') || true
+              sleep 25
+              if kill -0 "$pid" 2>/dev/null; then echo "ALIVE $1-$s"; else echo "CRASHED $1-$s"; fi
               xcrun simctl io "$2" screenshot full.png > /dev/null 2>&1
               sips -Z 1000 -s format jpeg -s formatOptions 60 full.png --out small.jpg > /dev/null
               echo "SHOT $1-$s"; base64 -i small.jpg | fold -w 1000; echo "ENDSHOT"
             done
             xcrun simctl shutdown "$2"
           done
+          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i spola || echo "no crash reports"
+          for f in ~/Library/Logs/DiagnosticReports/Spola*; do [ -f "$f" ] && head -c 6000 "$f"; done; true

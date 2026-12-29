@@ -117,6 +117,12 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     private var lastReopen = Date.distantPast
     private var closed = false
     private var restoring = false
+    /// True while the picture stands still and waits for more of the file.
+    @Published private(set) var stalled = false
+    private var opened = Date()
+    private var soughtTo: (goal: Double, at: Date)?
+    private var watch: Timer?
+    private var checked = Date()
 
     /// VLC counts backwards here: a lower number gives larger text.
     init(subtitleSize: Int) {
@@ -136,13 +142,34 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             if name.lowercased() == "user-agent" { media.addOption(":http-user-agent=\(value)") }
         }
         startAt = position
+        opened = Date()
+        lastTick = Date()
         player.delegate = self
         player.media = media
         player.play()
+        checked = Date()
+        if watch == nil { watch = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.check() } }
+    }
+
+    /// VLC can wait for ever on a server that has gone quiet. This notices, tries once more, and then gives up.
+    private func check() {
+        // The app was asleep. That silence was not the server's.
+        if Date().timeIntervalSince(checked) > 5 { lastTick = Date(); opened = Date() }
+        checked = Date()
+        guard !closed, wantsPlay, phase == .playing || phase == .loading else { if stalled { stalled = false }; return }
+        let quiet = Date().timeIntervalSince(lastTick)
+        let still = phase == .playing && quiet > 1.5
+        if still != stalled { stalled = still }
+        if phase == .loading, Date().timeIntervalSince(opened) > 45 { phase = .failed }
+        else if phase == .playing, quiet > 25 {
+            if Date().timeIntervalSince(lastReopen) > 60 { reopen() } else { phase = .failed }
+        }
     }
 
     func close() {
         closed = true
+        watch?.invalidate()
+        watch = nil
         wantsPlay = false
         player.delegate = nil
         // Stopping can wait on the network, so it must not hold up the way back.
@@ -166,9 +193,10 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         if player.state == .stopped || player.state == .ended || player.state == .error { return reopen() }
         player.play()
         if phase == .paused { phase = .playing }
-        let asked = Date()
+        lastTick = Date()
+        let asked = lastTick
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
-            guard let self, self.wantsPlay, !self.closed, self.lastTick < asked, self.lastReopen < asked else { return }
+            guard let self, self.wantsPlay, !self.closed, self.lastTick <= asked, self.lastReopen < asked else { return }
             self.reopen()
         }
     }
@@ -205,6 +233,8 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         let goal = max(0, duration > 0 ? min(seconds, duration - 2) : seconds)
         player.time = VLCTime(int: Int32(goal * 1000))
         time = goal
+        soughtTo = (goal, Date())
+        lastTick = Date()
     }
     func pickAudio(_ id: Int) { player.currentAudioTrackIndex = Int32(id); audioID = id }
     func pickSubtitle(_ id: Int) { player.currentVideoSubTitleIndex = Int32(id); subtitleID = id }
@@ -266,6 +296,11 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                 if restoring { restore() } else { readTracks() }
                 return
             }
+            // Just after a jump VLC still reports the old place for a moment.
+            if let s = soughtTo {
+                if Date().timeIntervalSince(s.at) < 1.5, abs(now - s.goal) > 4 { return }
+                soughtTo = nil
+            }
             time = now
             if let at = sleepAt, at <= Date() { sleepAt = nil; pause() }
             if restoring, startAt == nil { restore() }
@@ -326,7 +361,7 @@ private struct VLCPlayerScreen: View {
             Color.black.ignoresSafeArea()
             VLCSurface(model: model).ignoresSafeArea()
             gestures
-            if model.phase == .loading { ProgressView().controlSize(.large).tint(.white) }
+            if model.phase == .loading || model.stalled { ProgressView().controlSize(.large).tint(.white) }
             if controls { Group { if locked { unlock } else { overlay } }.transition(.opacity) }
             if boosting {
                 Label("2×", systemImage: "forward.fill").font(.headline).padding(.horizontal, 16).frame(minHeight: 40).liquidGlass(in: Capsule())
@@ -348,7 +383,9 @@ private struct VLCPlayerScreen: View {
         .task(id: model.phase == .playing) { if model.phase == .playing { await prepare() } }
         .onChange(of: model.phase) { phase in
             switch phase {
-            case .playing: app.scrobble(.start, target, position: model.time, duration: model.duration)
+            case .playing:
+                showControls()
+                app.scrobble(.start, target, position: model.time, duration: model.duration)
             case .paused: save(); app.scrobble(.pause, target, position: model.time, duration: model.duration)
             case .ended: leave(app.preferences.autoNext && !model.sleepAtEnd && next != nil ? .next : .closed)
             case .failed: leave(.failed("The file could not be played. Try another source."))
@@ -361,7 +398,7 @@ private struct VLCPlayerScreen: View {
             // A call or an alarm pauses the film.
             if note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue, model.wantsPlay { model.pause() }
         }
-        .sheet(item: $panel) { TrackSheet(model: model, panel: $0, found: found, speed: $speed) }
+        .sheet(item: $panel, onDismiss: { showControls() }) { TrackSheet(model: model, panel: $0, found: found, speed: $speed) }
     }
 
     /// Once the picture is running: chosen speed, sound and subtitles.
@@ -406,7 +443,7 @@ private struct VLCPlayerScreen: View {
         hide?.cancel()
         hide = Task {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
-            guard !Task.isCancelled, scrub == nil, model.phase == .playing else { return }
+            guard !Task.isCancelled, scrub == nil, panel == nil, model.phase == .playing else { return }
             withAnimation(.easeOut(duration: 0.3)) { controls = false }
         }
     }

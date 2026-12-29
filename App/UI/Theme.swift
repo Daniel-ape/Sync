@@ -26,21 +26,11 @@ extension Color {
     }
 }
 
-struct Picture: View {
-    let address: String?
-    var mode: ContentMode = .fill
-    var body: some View {
-        AsyncImage(url: address.flatMap(Web.url), transaction: Transaction(animation: .easeOut(duration: 0.35))) { phase in
-            if let image = phase.image { image.resizable().aspectRatio(contentMode: mode) } else { Color.clear }
-        }
-    }
-}
-
 /// A picture that fills the whole screen. It is laid over an empty area of the screen's own size,
 /// because a filling image is wider than the screen and would otherwise push everything beside it out of view.
 struct Backdrop: View {
     let address: String?
-    var body: some View { Color.clear.overlay { Picture(address: address) }.clipped().ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true) }
+    var body: some View { Color.clear.overlay { Picture(address: address, pixels: 1800) }.clipped().ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true) }
 }
 
 struct Poster: View {
@@ -53,7 +43,7 @@ struct Poster: View {
                 ZStack {
                     Theme.panel
                     Text(title.name).font(.footnote.weight(.semibold)).foregroundStyle(Theme.dim).multilineTextAlignment(.center).padding(8)
-                    Picture(address: title.poster?.replacingOccurrences(of: "/poster/small/", with: "/poster/medium/"))
+                    Picture(address: title.poster?.replacingOccurrences(of: "/poster/small/", with: "/poster/medium/"), pixels: 720)
                 }
             }
             .overlay(alignment: .topTrailing) {

@@ -12,6 +12,7 @@ struct ExploreView: View {
     @State private var finished: Set<Kind> = []
     @State private var loading = false
     @State private var error: String?
+    @State private var path = NavigationPath()
 
     private var query: String { text.trimmingCharacters(in: .whitespaces) }
     private var kinds: [Kind] { (films ? [.movie] : []) + (series ? [.series] : []) }
@@ -24,7 +25,7 @@ struct ExploreView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if width == .regular {
@@ -48,6 +49,7 @@ struct ExploreView: View {
             .navigationDestination(for: Title.self) { DetailView(start: $0) }
             .scrollDismissesKeyboard(.immediately)
         }
+        .backToStart(.explore, $path)
         .task(id: key) {
             if !query.isEmpty { try? await Task.sleep(nanoseconds: 350_000_000) }
             if !Task.isCancelled { await reload() }
@@ -115,22 +117,27 @@ struct ExploreView: View {
     }
 
     private func reload() async {
-        let asked = key
+        let asked = key, text = query, genre = chosenGenre, animated = animated, catalog = app.catalog
         loading = true
         error = nil
         var new: [Kind: [Title]] = [:]
         var problem: String?
-        for kind in kinds {
-            do {
-                var found = query.isEmpty ? try await app.catalog.list(kind, .popular, genre: chosenGenre) : try await app.catalog.search(query, kind)
-                // Search results sometimes come without genres. Those are kept rather than guessed away.
-                if animated && !query.isEmpty { found = found.filter { $0.genres.isEmpty || $0.genres.contains("Animation") } }
-                new[kind] = found
-            } catch { problem = error.localizedDescription }
+        await withTaskGroup(of: (Kind, [Title]?, String?).self) { group in
+            for kind in kinds {
+                group.addTask {
+                    do {
+                        var found = text.isEmpty ? try await catalog.list(kind, .popular, genre: genre) : try await catalog.search(text, kind)
+                        // Search results sometimes come without genres. Those are kept rather than guessed away.
+                        if animated && !text.isEmpty { found = found.filter { $0.genres.isEmpty || $0.genres.contains("Animation") } }
+                        return (kind, found, nil)
+                    } catch { return (kind, nil, error.localizedDescription) }
+                }
+            }
+            for await (kind, found, trouble) in group { if let found { new[kind] = found } else { problem = trouble } }
         }
         guard asked == key, !Task.isCancelled else { return }
         lists = new
-        finished = query.isEmpty ? [] : Set(Kind.allCases)
+        finished = text.isEmpty ? [] : Set(Kind.allCases)
         error = new.isEmpty ? problem : nil
         loading = false
     }
@@ -141,13 +148,14 @@ struct ExploreView: View {
         loading = true
         for kind in kinds where !finished.contains(kind) {
             let old = lists[kind] ?? []
-            let new = (try? await app.catalog.list(kind, .popular, genre: chosenGenre, skip: old.count)) ?? []
+            // No answer is not the end of the list. The next scroll tries again.
+            guard let new = try? await app.catalog.list(kind, .popular, genre: chosenGenre, skip: old.count) else { continue }
             guard asked == key else { return }
             let have = Set(old.map(\.id)), fresh = new.filter { !have.contains($0.id) }
             lists[kind] = old + fresh
             if fresh.isEmpty { finished.insert(kind) }
         }
-        loading = false
+        if asked == key { loading = false }
     }
 }
 
@@ -155,12 +163,13 @@ struct ListView: View {
     @EnvironmentObject private var app: AppModel
     @State private var kind: Kind?
     @State private var unseen = false
+    @State private var path = NavigationPath()
     private var titles: [Title] {
         let list = app.library.watchlist.filter { (kind == nil || $0.kind == kind) && !(unseen && app.library.watched.contains($0.id)) }
         return ListOrder.sort(list, app.preferences.listOrder)
     }
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     PageHeader(name: "My list", detail: app.library.watchlist.isEmpty ? "" : titles.count == 1 ? "1 title" : "\(titles.count) titles") {
@@ -191,5 +200,6 @@ struct ListView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Title.self) { DetailView(start: $0) }
         }
+        .backToStart(.list, $path)
     }
 }

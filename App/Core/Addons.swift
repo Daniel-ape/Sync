@@ -65,10 +65,11 @@ struct AddonClient {
     }
 
     static func size(_ text: String) -> Double? {
-        guard let r = text.range(of: "([\\d.]+)\\s*(GB|MB|TB)", options: .regularExpression) else { return nil }
-        let part = String(text[r])
+        // "1.5 GB", "1,5 GB" and "700MiB" all occur.
+        guard let r = text.range(of: "\\d+([.,]\\d+)?\\s*(TB|GB|MB|TiB|GiB|MiB)\\b", options: [.regularExpression, .caseInsensitive]) else { return nil }
+        let part = text[r].uppercased().replacingOccurrences(of: ",", with: ".")
         guard let n = Double(part.filter { $0.isNumber || $0 == "." }) else { return nil }
-        return n * (part.hasSuffix("TB") ? 1_099_511_627_776 : part.hasSuffix("GB") ? 1_073_741_824 : 1_048_576)
+        return n * (part.contains("T") ? 1_099_511_627_776 : part.contains("G") ? 1_073_741_824 : 1_048_576)
     }
     static func seeders(_ text: String) -> Int? {
         guard let r = text.range(of: "👤\\s*\\d+", options: .regularExpression) else { return nil }

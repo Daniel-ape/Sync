@@ -8,14 +8,18 @@ struct HomeView: View {
     @State private var editing = false
     @State private var error: String?
     @State private var resume: Target?
+    @State private var read = Date()
+    @Environment(\.scenePhase) private var phase
+    @State private var path = NavigationPath()
     @Environment(\.horizontalSizeClass) private var width
     let openSettings: () -> Void
     var switchProfile: () -> Void = {}
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
+                // Lazy: rows further down wait with their pictures until you get there.
+                LazyVStack(alignment: .leading, spacing: 10) {
                     if width == .regular { WideHero(titles: featured) }
                     else if let first = featured.first { Hero(title: first) }
                     if app.services.isEmpty && !loaded.isEmpty { setup }
@@ -49,7 +53,12 @@ struct HomeView: View {
             .navigationDestination(for: HomeEntry.self) { ShelfView(shelf: $0) }
             .toolbar(.hidden, for: .navigationBar)
         }
+        .backToStart(.home, $path)
         .task(id: key) { await load(again: false) }
+        .onChange(of: phase) { new in
+            // Back after some hours: fresh lists, while the old ones stay on screen.
+            if new == .active, finished, Date().timeIntervalSince(read) > 3 * 3600 { Task { await load(again: true) } }
+        }
         .sheet(isPresented: $editing) {
             NavigationStack { HomeEditor().toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { editing = false } } } }
         }
@@ -126,6 +135,7 @@ struct HomeView: View {
             if Task.isCancelled { return }
         }
         finished = true
+        read = Date()
         if loaded.isEmpty, !wanted.isEmpty { error = problem ?? "No titles came back." }
     }
 }
@@ -135,7 +145,6 @@ private struct WideHero: View {
     @EnvironmentObject private var app: AppModel
     let titles: [Title]
     @State private var index = 0
-    private let turn = Timer.publish(every: 9, on: .main, in: .common).autoconnect()
     private var title: Title? { titles.indices.contains(index) ? titles[index] : titles.first }
     /// Which title is showing. A tap goes to another one.
     @ViewBuilder private var dots: some View {
@@ -154,7 +163,7 @@ private struct WideHero: View {
         if let title {
             NavigationLink(value: title) {
             Color.clear.frame(height: 480)
-                .background { Color.clear.overlay { Picture(address: title.background).slowZoom().id(title.id).transition(.opacity) }.clipped().stretchy(480) }
+                .background { Color.clear.overlay { Picture(address: title.background, pixels: 1800).slowZoom().id(title.id).transition(.opacity) }.clipped().stretchy(480) }
                 .overlay { LinearGradient(colors: [Theme.ink.opacity(0.85), .clear], startPoint: .leading, endPoint: .trailing) }
                 .overlay { LinearGradient(stops: [.init(color: .clear, location: 0.5), .init(color: Theme.ink, location: 1)], startPoint: .top, endPoint: .bottom) }
                 .overlay(alignment: .bottomLeading) {
@@ -171,7 +180,11 @@ private struct WideHero: View {
             }
             .buttonStyle(Press(depth: 0.99))
             .overlay(alignment: .bottomTrailing) { dots.padding(.trailing, 28).padding(.bottom, 8) }
-            .onReceive(turn) { _ in if !titles.isEmpty { withAnimation(.easeInOut(duration: 0.9)) { index = (index + 1) % titles.count } } }
+            // Starts over when you pick one yourself, and rests while the page is out of sight.
+            .task(id: "\(index) \(titles.count)") {
+                try? await Task.sleep(nanoseconds: 9_000_000_000)
+                if !Task.isCancelled, titles.count > 1 { withAnimation(.easeInOut(duration: 0.9)) { index = (index + 1) % titles.count } }
+            }
         }
     }
 }
@@ -182,7 +195,7 @@ private struct Hero: View {
         NavigationLink(value: title) {
             Color.clear
                 .frame(height: 380)
-                .background { Color.clear.overlay { Picture(address: title.background).slowZoom() }.clipped().stretchy(380) }
+                .background { Color.clear.overlay { Picture(address: title.background, pixels: 1800).slowZoom() }.clipped().stretchy(380) }
                 .overlay { LinearGradient(stops: [.init(color: Theme.ink.opacity(0.5), location: 0), .init(color: .clear, location: 0.25), .init(color: Theme.ink, location: 1)], startPoint: .top, endPoint: .bottom) }
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -202,15 +215,11 @@ struct TitleArt: View {
     let title: Title
     let size: CGFloat
     var body: some View {
-        AsyncImage(url: title.logo.flatMap(Web.url)) { phase in
-            // Always down in the left corner of its space, in line with the text under it.
-            Group {
-                if let image = phase.image { image.resizable().aspectRatio(contentMode: .fit).accessibilityLabel(title.name).transition(.opacity) } else {
-                    Text(title.name).font(Theme.display(size)).foregroundStyle(Theme.paper).multilineTextAlignment(.leading).minimumScaleFactor(0.6)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        Picture(address: title.logo, mode: .fit, pixels: 900, label: title.name) {
+            Text(title.name).font(Theme.display(size)).foregroundStyle(Theme.paper).multilineTextAlignment(.leading).minimumScaleFactor(0.6)
         }
+        // Always down in the left corner of its space, in line with the text under it.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
     }
 }
 

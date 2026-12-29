@@ -151,8 +151,9 @@ struct Catalog {
         t.tmdb = m["moviedb_id"].string
         t.tvdb = m["tvdb_id"].string
         if kind == .series {
+            var known = Set<String>()
             t.episodes = m["videos"].array.compactMap { v in
-                guard let season = v["season"].int, let number = v["number"].int ?? v["episode"].int else { return nil }
+                guard let season = v["season"].int, let number = v["number"].int ?? v["episode"].int, known.insert("\(season):\(number)").inserted else { return nil }
                 return Episode(season: season, number: number, name: (v["name"].string ?? v["title"].string).map(plain) ?? "Episode \(number)",
                                overview: (v["overview"].string ?? v["description"].string).map(plain), thumbnail: v["thumbnail"].string,
                                aired: (v["firstAired"].string ?? v["released"].string).flatMap(date))

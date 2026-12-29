@@ -26,7 +26,7 @@ struct DetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Color.clear.frame(height: width == .regular ? 480 : 380)
-                    .background { Color.clear.overlay { Picture(address: title.background).slowZoom() }.clipped().stretchy(width == .regular ? 480 : 380) }
+                    .background { Color.clear.overlay { Picture(address: title.background, pixels: 1800).slowZoom() }.clipped().stretchy(width == .regular ? 480 : 380) }
                     .overlay { LinearGradient(stops: [.init(color: Theme.ink.opacity(0.4), location: 0), .init(color: .clear, location: 0.3), .init(color: Theme.ink, location: 1)], startPoint: .top, endPoint: .bottom) }
                     .overlay(alignment: .bottomLeading) {
                         VStack(alignment: .leading, spacing: 10) {
@@ -59,11 +59,7 @@ struct DetailView: View {
         .background(Theme.ink)
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            guard full == nil else { return }
-            do {
-                full = try await app.fullTitle(start)
-            } catch { self.error = error.localizedDescription }
-            similar = await app.similar(title)
+            await load()
         }
         .task(id: target?.id) {
             // A short pause, so that just passing by does not start a search.
@@ -77,8 +73,22 @@ struct DetailView: View {
         .fullScreenCover(item: $play) { SourcesView(target: $0.target, auto: $0.auto) }
     }
 
+    /// Runs again when the page comes back, in case it was left before everything had arrived.
+    private func load() async {
+        if full == nil {
+            error = nil
+            do { full = try await app.fullTitle(start) } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        }
+        if similar.isEmpty, !Task.isCancelled { similar = await app.similar(title) }
+    }
+
     @ViewBuilder private var problem: some View {
-        if let error { Text(error).font(.footnote).foregroundStyle(Theme.accent) }
+        if let error {
+            HStack(spacing: 12) {
+                Text(error).font(.footnote).foregroundStyle(Theme.accent)
+                Button("Try again") { Task { await load() } }.font(.footnote.weight(.semibold)).frame(minHeight: 44)
+            }
+        }
     }
     @ViewBuilder private var story: some View {
         if let text = title.overview {
@@ -188,7 +198,7 @@ struct DetailView: View {
     }
 
     private var playLabel: String {
-        guard let target else { return "Loading…" }
+        guard let target else { return error == nil ? (full == nil ? "Loading…" : "No episodes yet") : "Play" }
         let verb = app.library.resumePoint(target) == nil ? "Play" : "Resume"
         return target.episode.map { "\(verb) \($0.code)" } ?? verb
     }

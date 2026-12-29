@@ -44,6 +44,9 @@ private struct SourceList: View {
     @State private var error: String?
     @State private var playing: Playing?
     @State private var work: Task<Void, Never>?
+    /// Sources that failed on this page, so that automatic play moves on to the next one.
+    @State private var failed: Set<String> = []
+    @State private var last: Source?
 
     private var shown: [Source] {
         showAll ? finder.all.sorted { ($0.size ?? 0) > ($1.size ?? 0) } : Ranking.order(finder.all, app.preferences)
@@ -78,8 +81,13 @@ private struct SourceList: View {
                 case .next: if let next { playNext(next) }
                 case .previous: if let previous { playNext(previous) }
                 case .failed(let text):
-                    auto = false
-                    error = text
+                    if let last { failed.insert(last.id) }
+                    if auto, failed.count < 5 {
+                        work = Task { await playBest() }
+                    } else {
+                        auto = false
+                        error = text
+                    }
                 }
             }
         }
@@ -116,26 +124,29 @@ private struct SourceList: View {
             let good = Ranking.order(finder.all, app.preferences).first.map { ($0.kind != "magnet" || !$0.cachedOn.isEmpty) && $0.release.height >= min(1080, app.preferences.maxHeight) } ?? false
             if good && Date().timeIntervalSince(started) > 4 { break }
         }
-        var last = "No sources found. Add more under Settings, or search again later."
-        for source in Ranking.order(finder.all, app.preferences).prefix(6) {
+        var problem = "No sources found. Add more under Settings, or search again later."
+        for source in Ranking.order(finder.all, app.preferences).filter({ !failed.contains($0.id) }).prefix(6) {
             if Task.isCancelled || !auto { return }
             step = "Trying \(source.release.label) from \(source.provider)"
             do {
                 let stream = try await app.open(source, target)
                 if Task.isCancelled || !auto { return }
+                last = source
                 start(stream, native: false)
                 return
-            } catch { last = error.localizedDescription }
+            } catch { failed.insert(source.id); problem = error.localizedDescription }
         }
         guard !Task.isCancelled else { return }
         auto = false
-        error = last
+        error = problem
     }
 
     // MARK: Choosing
 
     private var listScreen: some View {
-        NavigationStack {
+        // Sorting hundreds of sources takes a moment, so it is done once per redraw.
+        let shown = self.shown
+        return NavigationStack {
             List {
                 header.listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                 Section {
@@ -199,7 +210,7 @@ private struct SourceList: View {
 
     private var header: some View {
         Color.clear.frame(height: 300)
-            .background { Picture(address: full?.background ?? target.title.background) }
+            .background { Picture(address: full?.background ?? target.title.background, pixels: 1800) }
             .clipped()
             .overlay { LinearGradient(stops: [.init(color: Theme.ink.opacity(0.55), location: 0), .init(color: Theme.ink.opacity(0.15), location: 0.35), .init(color: Theme.ink, location: 1)], startPoint: .top, endPoint: .bottom) }
             .overlay(alignment: .bottomLeading) {
@@ -239,6 +250,7 @@ private struct SourceList: View {
                 let stream = try await app.open(source, target)
                 guard !Task.isCancelled else { return }
                 opening = nil
+                last = source
                 start(stream, native: native, external: external)
             } catch {
                 guard !Task.isCancelled else { return }

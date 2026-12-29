@@ -64,12 +64,19 @@ struct CloudView: View {
 
     private func load() async {
         loading = true
+        // All services at once. A slow one does not hold up the others.
+        let clients = app.services.compactMap { service in app.debrid(service).map { (service, $0) } }
         var found: [CloudEntry] = [], failed: [String] = []
-        for service in app.services {
-            guard let client = app.debrid(service) else { continue }
-            do { found += try await client.cloud().map { CloudEntry(service: service, item: $0) } } catch { failed.append(error.localizedDescription) }
-            if Task.isCancelled { return }
+        await withTaskGroup(of: ([CloudEntry], String?).self) { group in
+            for (service, client) in clients {
+                group.addTask {
+                    do { return (try await client.cloud().map { CloudEntry(service: service, item: $0) }, nil) } catch { return ([], error.localizedDescription) }
+                }
+            }
+            for await (entries, problem) in group { found += entries; if let problem { failed.append(problem) } }
         }
+        // A newer round has taken over, or the page was left. The next visit reads again.
+        if Task.isCancelled { return }
         all = found
         problems = failed
         loading = false
