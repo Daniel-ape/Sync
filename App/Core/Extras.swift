@@ -35,3 +35,46 @@ enum Similar {
             .sorted { ($0.2, -$0.0) > ($1.2, -$1.0) }.prefix(20).map(\.1)
     }
 }
+
+// MARK: Ratings
+
+/// What one site thinks of a title, written the way that site writes it.
+struct Rating: Identifiable, Equatable {
+    var source: String
+    var value: String
+    var id: String { source }
+
+    /// Best known first.
+    static let names = [("imdb", "IMDb"), ("tomatoes", "Rotten Tomatoes"), ("popcorn", "RT audience"), ("metacritic", "Metacritic"), ("letterboxd", "Letterboxd"), ("tmdb", "TMDB"), ("trakt", "Trakt")]
+
+    /// nil when the site has no score yet.
+    init?(_ source: String, _ number: Double?) {
+        let source = source == "tomatoesaudience" ? "popcorn" : source
+        guard let number, number > 0, let name = Rating.names.first(where: { $0.0 == source })?.1 else { return nil }
+        self.source = name
+        switch source {
+        case "tomatoes", "popcorn": value = "\(Int(number.rounded()))%"
+        case "metacritic": value = "\(Int(number.rounded()))"
+        // TMDB and Trakt come as 8.2 from the sites themselves and as 82 from MDBList.
+        case "tmdb", "trakt": value = String(format: "%.1f", number > 10 ? number / 10 : number)
+        default: value = String(format: "%.1f", number)
+        }
+    }
+
+    /// One of each, in the usual order. The first one found wins.
+    static func sorted(_ all: [Rating]) -> [Rating] { names.compactMap { name in all.first { $0.source == name.1 } } }
+}
+
+/// Collects the scores of many sites. The key is free and the person's own.
+struct MDBList {
+    var key: String
+    var http = HTTP.live
+    func ratings(_ id: String, _ kind: Kind) async throws -> [Rating] {
+        let (json, status) = try await http.request("GET", "https://api.mdblist.com/imdb/\(kind == .movie ? "movie" : "show")/\(id)?apikey=" + HTTP.encode(key))
+        if status == 401 || status == 403 { throw EngineError("MDBList did not accept the key") }
+        if status == 429 { throw EngineError("The MDBList limit for today is used up") }
+        guard status == 200 else { throw EngineError("MDBList answered with error \(status)") }
+        return Rating.sorted(json["ratings"].array.compactMap { r in r["source"].string.flatMap { Rating($0, r["value"].string.flatMap(Double.init)) } })
+    }
+    func check() async throws { _ = try await ratings("tt0111161", .movie) }
+}

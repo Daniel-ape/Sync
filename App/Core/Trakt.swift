@@ -49,6 +49,11 @@ struct Trakt {
         return try await http.request(method, base + path, headers: headers, body: body)
     }
 
+    func score(_ id: String, _ kind: Kind) async throws -> Double? {
+        let (json, status) = try await call("GET", "/\(kind == .movie ? "movies" : "shows")/\(id)/ratings", signed: false)
+        return status == 200 ? json["rating"].string.flatMap(Double.init) : nil
+    }
+
     private func signed(_ method: String, _ path: String, _ body: HTTP.Body = .none) async throws -> JSON {
         let (json, status) = try await call(method, path, body)
         if status == 401 { throw EngineError("Your Trakt sign-in is no longer valid. Connect again.") }

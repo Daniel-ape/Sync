@@ -290,6 +290,10 @@ check("trakt waits for approval", waiting == nil)
 check("sizes", AddonClient.size("1,5 GB") == 1.5 * 1_073_741_824 && AddonClient.size("700 MiB") == 700 * 1_048_576 && AddonClient.size("1080p") == nil)
 let twice = Server { _ in (200, #"{"meta":{"id":"tt1","name":"S","videos":[{"season":1,"number":1,"name":"A"},{"season":1,"number":1,"name":"A"}]}}"#) }
 check("same episode once", try await Catalog(http: twice.http).details("tt1", .series).episodes.count == 1)
+let mdb = Server { $0.contains("bad") ? (403, "{}") : (200, #"{"ratings":[{"source":"trakt","value":82},{"source":"letterboxd","value":4.2},{"source":"tomatoes","value":"83"},{"source":"metacritic","value":null},{"source":"imdb","value":8.7},{"source":"popcorn","value":0},{"source":"other","value":5}]}"#) }
+let scores = try await MDBList(key: "k", http: mdb.http).ratings("tt1", .series)
+check("ratings", scores.map { "\($0.source) \($0.value)" } == ["IMDb 8.7", "Rotten Tomatoes 83%", "Letterboxd 4.2", "Trakt 8.2"] && mdb.calls[0].contains("/imdb/show/tt1?apikey=k"))
+check("ratings bad key", await fails { try await MDBList(key: "bad", http: mdb.http).check() } != nil)
 
 print("\(ok) klarade, \(bad) fel")
 exit(bad == 0 ? 0 : 1)

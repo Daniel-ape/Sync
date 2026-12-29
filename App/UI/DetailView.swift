@@ -13,6 +13,7 @@ struct DetailView: View {
     @State private var info = false
     @State private var forgetting = false
     @State private var similar: [Title] = []
+    @State private var ratings: [Rating] = []
     @Environment(\.horizontalSizeClass) private var width
 
     private var side: CGFloat { width == .regular ? 28 : 16 }
@@ -26,12 +27,13 @@ struct DetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Color.clear.frame(height: width == .regular ? 480 : 380)
-                    .background { Color.clear.overlay { Picture(address: title.background, pixels: 1800).slowZoom() }.clipped().stretchy(width == .regular ? 480 : 380) }
+                    .background { Color.clear.overlay { Picture(address: title.background, pixels: 1800).slowZoom() }
                     .overlay { LinearGradient(stops: [.init(color: Theme.ink.opacity(0.4), location: 0), .init(color: .clear, location: 0.3), .init(color: Theme.ink, location: 1)], startPoint: .top, endPoint: .bottom) }
+                    .clipped().stretchy(width == .regular ? 480 : 380) }
                     .overlay(alignment: .bottomLeading) {
                         VStack(alignment: .leading, spacing: 10) {
                             TitleArt(title: title, size: width == .regular ? 52 : 38).frame(maxWidth: width == .regular ? 380 : 280, maxHeight: width == .regular ? 150 : 110, alignment: .leading)
-                            FactLine(title: title)
+                            FactLine(title: title, star: false)
                             if let full, full.kind == .series {
                                 let count = app.library.seen(nil, of: full)
                                 Text("\(full.seasons.filter { $0 > 0 }.count) seasons · \(count.seen) of \(count.all) episodes watched").font(.footnote.weight(.medium)).foregroundStyle(Theme.dim)
@@ -39,16 +41,13 @@ struct DetailView: View {
                         }
                         .padding(.horizontal, side).rise()
                     }
-                if width == .regular {
-                    // Buttons to the left, everything to read to the right.
-                    HStack(alignment: .top, spacing: 48) {
-                        VStack(alignment: .leading, spacing: 14) { actions; problem }.frame(width: 380).rise(1)
-                        VStack(alignment: .leading, spacing: 18) { story; people }.frame(maxWidth: 620, alignment: .leading).rise(2)
-                    }
-                    .padding(.horizontal, side)
-                } else {
-                    VStack(alignment: .leading, spacing: 18) { actions; problem; story; people }.padding(.horizontal, side).rise(1)
+                // Everything about the title comes first, right under its name. The buttons follow.
+                VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 16) { scores; story; people }.frame(maxWidth: 760, alignment: .leading)
+                    actions.frame(maxWidth: width == .regular ? 380 : .infinity)
+                    problem
                 }
+                .padding(.horizontal, side).rise(1)
                 clips.rise(3)
                 if !similar.isEmpty { PosterRow(heading: "More like this", titles: similar).rise() }
             }
@@ -60,6 +59,11 @@ struct DetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await load()
+        }
+        .task(id: "\(full == nil) \(app.hasMDBList)") {
+            guard let full else { return }
+            let new = await app.ratings(full)
+            if !Task.isCancelled { withAnimation(.easeOut(duration: 0.25)) { ratings = new } }
         }
         .task(id: target?.id) {
             // A short pause, so that just passing by does not start a search.
@@ -87,6 +91,25 @@ struct DetailView: View {
             HStack(spacing: 12) {
                 Text(error).font(.footnote).foregroundStyle(Theme.accent)
                 Button("Try again") { Task { await load() } }.font(.footnote.weight(.semibold)).frame(minHeight: 44)
+            }
+        }
+    }
+    /// IMDb is there from the start, the other sites join when they have answered.
+    @ViewBuilder private var scores: some View {
+        let shown = ratings.isEmpty ? [Rating("imdb", title.rating.flatMap(Double.init))].compactMap { $0 } : ratings
+        if !shown.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(shown) { r in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(r.value).font(.headline.monospacedDigit()).foregroundStyle(Theme.paper)
+                            Text(r.source).font(.caption).foregroundStyle(Theme.dim).fixedSize()
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous)).hairline(12)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
             }
         }
     }

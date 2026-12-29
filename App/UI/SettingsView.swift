@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 /// Every page under Settings.
 private enum SettingsPage: Hashable {
-    case addons, filters, service(Service), trakt, tmdb, playback, subtitles, rows, look, storage, backup, log, about
+    case addons, filters, service(Service), trakt, tmdb, ratings, playback, subtitles, rows, look, storage, backup, log, about
 
     var name: String {
         switch self {
@@ -12,6 +12,7 @@ private enum SettingsPage: Hashable {
         case .service(let s): return s.name
         case .trakt: return "Trakt"
         case .tmdb: return "TMDB"
+        case .ratings: return "Ratings"
         case .playback: return "Playback"
         case .subtitles: return "Subtitles and audio"
         case .rows: return "Home rows"
@@ -29,6 +30,7 @@ private enum SettingsPage: Hashable {
         case .service: return "bolt.fill"
         case .trakt: return "arrow.triangle.2.circlepath"
         case .tmdb: return "film.stack.fill"
+        case .ratings: return "star.fill"
         case .playback: return "play.fill"
         case .subtitles: return "captions.bubble.fill"
         case .rows: return "square.stack.fill"
@@ -46,6 +48,7 @@ private enum SettingsPage: Hashable {
         case .service(let s): ServiceView(service: s)
         case .trakt: TraktView()
         case .tmdb: TMDBRows()
+        case .ratings: RatingsView()
         case .playback: PlaybackSettings()
         case .subtitles: SubtitleSettings()
         case .rows: HomeEditor()
@@ -151,7 +154,7 @@ struct SettingsView: View {
             // The connected ones first.
             ForEach(Service.allCases.filter(app.services.contains) + Service.allCases.filter { !app.services.contains($0) }) { row(.service($0)) }
         }
-        Section("Accounts") { row(.trakt); row(.tmdb) }
+        Section("Accounts") { row(.trakt); row(.tmdb); row(.ratings) }
         Section("Watching") { row(.playback); row(.subtitles) }
         Section("Appearance") { row(.rows); row(.look) }
         Section("App") { row(.storage); row(.backup); row(.log); row(.about) }
@@ -162,6 +165,7 @@ struct SettingsView: View {
         case .addons: let n = app.addons.filter(\.enabled).count; return n == 0 ? "None yet" : "\(n) on"
         case .filters: return app.preferences.maxHeight == 2160 ? "Up to 4K" : "Up to \(app.preferences.maxHeight)p"
         case .service, .tmdb: return inUse(p) ? "Connected" : "Not connected"
+        case .ratings: return inUse(p) ? "All sites" : "IMDb only"
         case .trakt: return inUse(p) ? app.trakt?.user ?? "Connected" : "Not connected"
         case .playback: return app.preferences.autoPlay ? "Starts right away" : "Shows sources"
         case .subtitles: return app.preferences.autoSubtitles ? Language.all.first { $0.0 == app.preferences.subtitleLanguage }?.1 ?? "" : "Off"
@@ -177,6 +181,7 @@ struct SettingsView: View {
         case .service(let s): return app.services.contains(s)
         case .trakt: return app.trakt?.isConnected == true
         case .tmdb: return app.hasTMDB
+        case .ratings: return app.hasMDBList
         default: return true
         }
     }
@@ -193,6 +198,36 @@ struct SettingsView: View {
             Text(value(p)).font(.subheadline).foregroundStyle(Theme.dim).lineLimit(1)
         }
         .padding(.vertical, 3)
+    }
+}
+
+/// The key that opens up scores from more sites than IMDb.
+private struct RatingsView: View {
+    @EnvironmentObject private var app: AppModel
+    @State private var key = ""
+    @State private var message = ""
+    @State private var busy = false
+    var body: some View {
+        List {
+            if app.hasMDBList {
+                Section { Label("Connected to MDBList", systemImage: "checkmark.circle.fill") } footer: { Text("Movies and series show scores from IMDb, Rotten Tomatoes, Metacritic, Letterboxd, TMDB and Trakt, when the site has one.") }
+                Section { Button("Disconnect", role: .destructive) { Task { try? await app.setMDBList(nil) } } }
+            } else {
+                Section {
+                    SecureField("API key", text: $key)
+                    Button(busy ? "Checking…" : "Connect") { connect() }.disabled(busy || key.isEmpty)
+                } footer: { Text(message.isEmpty ? "IMDb scores always show. For Rotten Tomatoes, Metacritic and Letterboxd too, create a free MDBList account, open Preferences, find API Access and copy the key here. It is stored only on this device." : message) }
+                Section { Link("Get a key from MDBList", destination: URL(string: "https://mdblist.com/preferences/")!) }
+            }
+        }
+        .scrollContentBackground(.hidden).background(Theme.ink).navigationTitle("Ratings")
+    }
+    private func connect() {
+        busy = true
+        Task {
+            do { try await app.setMDBList(key); key = ""; message = "" } catch { message = error.localizedDescription }
+            busy = false
+        }
     }
 }
 

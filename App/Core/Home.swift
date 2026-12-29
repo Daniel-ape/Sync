@@ -143,6 +143,7 @@ struct TMDB {
         return json
     }
     func check() async throws { _ = try await get("configuration") }
+    func score(_ id: String, _ kind: Kind) async throws -> Double? { try await get("\(Self.word(kind))/\(id)")["vote_average"].string.flatMap(Double.init) }
 
     private static func word(_ kind: Kind) -> String { kind == .movie ? "movie" : "tv" }
 

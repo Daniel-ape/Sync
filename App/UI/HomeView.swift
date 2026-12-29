@@ -163,9 +163,10 @@ private struct WideHero: View {
         if let title {
             NavigationLink(value: title) {
             Color.clear.frame(height: 480)
-                .background { Color.clear.overlay { Picture(address: title.background, pixels: 1800).slowZoom().id(title.id).transition(.opacity) }.clipped().stretchy(480) }
-                .overlay { LinearGradient(colors: [Theme.ink.opacity(0.85), .clear], startPoint: .leading, endPoint: .trailing) }
-                .overlay { LinearGradient(stops: [.init(color: .clear, location: 0.5), .init(color: Theme.ink, location: 1)], startPoint: .top, endPoint: .bottom) }
+                .background { Color.clear.overlay { Picture(address: title.background, pixels: 1800).slowZoom().id(title.id).transition(.opacity) }
+                    .overlay { LinearGradient(colors: [Theme.ink.opacity(0.85), .clear], startPoint: .leading, endPoint: .trailing) }
+                    .overlay { LinearGradient(stops: [.init(color: .clear, location: 0.5), .init(color: Theme.ink, location: 1)], startPoint: .top, endPoint: .bottom) }
+                    .clipped().stretchy(480) }
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 14) {
                         TitleArt(title: title, size: 46).frame(maxWidth: 320, maxHeight: 116, alignment: .leading)
@@ -195,8 +196,9 @@ private struct Hero: View {
         NavigationLink(value: title) {
             Color.clear
                 .frame(height: 380)
-                .background { Color.clear.overlay { Picture(address: title.background, pixels: 1800).slowZoom() }.clipped().stretchy(380) }
-                .overlay { LinearGradient(stops: [.init(color: Theme.ink.opacity(0.5), location: 0), .init(color: .clear, location: 0.25), .init(color: Theme.ink, location: 1)], startPoint: .top, endPoint: .bottom) }
+                .background { Color.clear.overlay { Picture(address: title.background, pixels: 1800).slowZoom() }
+                    .overlay { LinearGradient(stops: [.init(color: Theme.ink.opacity(0.5), location: 0), .init(color: .clear, location: 0.25), .init(color: Theme.ink, location: 1)], startPoint: .top, endPoint: .bottom) }
+                    .clipped().stretchy(380) }
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 8) {
                         TitleArt(title: title, size: 40).frame(maxWidth: 260, maxHeight: 100, alignment: .leading)
@@ -225,9 +227,11 @@ struct TitleArt: View {
 
 struct FactLine: View {
     let title: Title
+    /// Off where the scores have a row of their own.
+    var star = true
     var body: some View {
         HStack(spacing: 10) {
-            if let rating = title.rating { Label(rating, systemImage: "star.fill").labelStyle(.titleAndIcon).foregroundStyle(Theme.gold) }
+            if star, let rating = title.rating { Label(rating, systemImage: "star.fill").labelStyle(.titleAndIcon).foregroundStyle(Theme.gold) }
             ForEach([title.year, title.runtime, title.genres.first.map { $0 }].compactMap { $0 }, id: \.self) { Text($0) }
         }
         .font(.footnote.weight(.medium))
