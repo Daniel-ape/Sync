@@ -1,6 +1,7 @@
 name: Bygg IPA
 on:
   push:
+    paths-ignore: ['.github/workflows/shots.yml', '.github/shots.txt']
   workflow_dispatch:
 permissions:
   contents: read
@@ -52,34 +53,3 @@ jobs:
           cd App/Core
           swiftc -swift-version 5 HTTP.swift Titles.swift Ranking.swift Debrid.swift Cloud.swift Addons.swift Library.swift Trakt.swift Models.swift Home.swift Extras.swift ../../Tests/main.swift -o /tmp/coretests
           /tmp/coretests
-  skarmbilder:
-    if: github.event_name == 'workflow_dispatch'
-    needs: ipa
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - name: Skärmbilder
-        run: |
-          set -euo pipefail
-          brew install xcodegen
-          xcodegen generate
-          pick() { xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k,v in sorted(d.items(), reverse=True) if 'iOS' in k for x in v if x['name'].startswith('$1')][0])"; }
-          phone=$(pick iPhone); pad=$(pick iPad)
-          xcodebuild -project Spola.xcodeproj -scheme Spola -configuration Debug -destination "id=$phone" -derivedDataPath simbuild CODE_SIGNING_ALLOWED=NO build > sim.log 2>&1 || { grep error: sim.log | sort -u | head -40; exit 1; }
-          mkdir -p shots
-          shoot() {
-            xcrun simctl boot "$1"; xcrun simctl bootstatus "$1" -b
-            xcrun simctl install "$1" simbuild/Build/Products/Debug-iphonesimulator/Spola.app
-            for s in $3; do
-              xcrun simctl launch --terminate-running-process "$1" app.spola.ios -demo $s
-              sleep 14
-              xcrun simctl io "$1" screenshot shots/$2-$s.png
-            done
-            xcrun simctl shutdown "$1"
-          }
-          shoot "$phone" iphone "home profiles toplist explore detail series sources cloud settings packages"
-          shoot "$pad" ipad "ipad explore cloud detail series sources settings"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: Skarmbilder, path: shots, if-no-files-found: ignore }
