@@ -441,6 +441,7 @@ private struct VLCPlayerScreen: View {
             case .loading: break
             }
         }
+        .onChange(of: app.preferences.subtitleLift) { model.moveSubtitles($0) }
         .onChange(of: model.time) { now in if abs(now - saved) > 15 { save() } }
         .onChange(of: scene) { phase in if phase == .background { save(); if model.wantsPlay { model.pause() } } }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { note in
@@ -679,7 +680,7 @@ private struct TrackSheet: View {
                     }
                     Section {
                         ForEach(SubtitlePlace.all, id: \.lift) { p in
-                            row(p.name, model.lift == p.lift) { app.preferences.subtitleLift = p.lift; model.moveSubtitles(p.lift); dismiss() }
+                            row(p.name, model.lift == p.lift) { app.preferences.subtitleLift = p.lift; dismiss() }
                         }
                     } header: { Text("Position") } footer: { Text("The film loads again for a moment and continues where you were.") }
                     Section("Sync") {

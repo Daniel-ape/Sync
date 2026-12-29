@@ -268,7 +268,7 @@ private struct DemoView: View {
                 }
             }
             .listStyle(.plain).background(Theme.ink)
-        case "player", "playertop": PlayerDemo(lift: screen == "player" ? 0 : 80)
+        case "player": PlayerDemo()
         case "wide":
             SettingsView().overlay(alignment: .top) { Dock(tab: .constant(.settings)) {} }
                 .task { try? await Task.sleep(nanoseconds: 2_000_000_000); Orientation.set(.landscape, lock: false) }
@@ -277,23 +277,25 @@ private struct DemoView: View {
     }
 }
 
-/// A free short film from the Blender Foundation, with subtitles in the file.
+/// Plays the build script's own test clip, and moves the subtitles after a while.
 private struct PlayerDemo: View {
     @EnvironmentObject private var app: AppModel
-    let lift: Int
     @State private var ready = false
-    private let film = Title(id: "tt1727587", kind: .movie, name: "Sintel")
+    private let film = Title(id: "tt1727587", kind: .movie, name: "Test")
     var body: some View {
         Group {
             if ready {
-                PlayerScreen(stream: Stream(url: "https://download.blender.org/durian/movies/Sintel.2010.720p.mkv", name: "Sintel"), native: false, target: Target(title: film), full: film, next: nil) { _ in }
+                PlayerScreen(stream: Stream(url: "http://127.0.0.1:8099/clip.mkv", name: "Test"), native: false, target: Target(title: film), full: film, next: nil) { _ in }
             } else { Color.black }
         }
         .onAppear {
             app.preferences.subtitleLanguage = "eng"
-            app.preferences.subtitleLift = lift
-            app.report(Target(title: film), position: 106, duration: 888, full: film)
+            app.preferences.subtitleLift = 0
+            app.report(Target(title: film), position: 120, duration: 400, full: film)
             ready = true
+        }
+        .task {
+            for lift in [14, 80] { try? await Task.sleep(nanoseconds: 45_000_000_000); app.preferences.subtitleLift = lift }
         }
     }
 }
