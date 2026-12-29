@@ -25,7 +25,7 @@ jobs:
           xcodebuild -project Spola.xcodeproj -scheme Spola -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath sim CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS=x86_64 build > sim.log 2>&1 \
             || { grep -E "error:|fatal" sim.log | sort -u | head -40; tail -20 sim.log; exit 1; }
           app=$(ls -d sim/Build/Products/Debug-iphonesimulator/Spola.app)
-          for d in "iphone $phone"; do
+          for d in "iphone $phone" "ipad $pad"; do
             set -- $d
             [ -n "${2:-}" ] || continue
             xcrun simctl boot "$2"; xcrun simctl bootstatus "$2" -b > /dev/null

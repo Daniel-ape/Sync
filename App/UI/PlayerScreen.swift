@@ -51,28 +51,45 @@ enum Orientation {
 
     static func set(_ mask: UIInterfaceOrientationMask, lock: Bool) {
         self.mask = mask
-        locked = false
         turn += 1
         let mine = turn
-        refresh()
+        if locked { locked = false; refresh(lock: true) }
+        refresh(lock: false)
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        scene?.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
-        guard lock else { return }
-        // On newer iPads an app can only ask to stay the way it is, so turn first and lock after.
+        // Asking for a turn while the app is still opening can leave the whole screen black, so only ask when it is needed.
+        if let scene, !fits(scene.interfaceOrientation, mask) { scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in } }
+        // An iPhone follows the mask. On newer iPads an app can only ask to stay the way it is, so turn first and lock after.
+        guard lock, UIDevice.current.userInterfaceIdiom == .pad else { return }
         Task {
-            try? await Task.sleep(nanoseconds: 900_000_000)
-            if mine == turn { locked = true; refresh() }
+            // At start, wait until the app is open and drawn.
+            try? await Task.sleep(nanoseconds: opened ? 900_000_000 : 3_000_000_000)
+            opened = true
+            guard mine == turn, scene?.activationState != .background else { return }
+            locked = true
+            refresh(lock: true)
         }
     }
 
-    private static func refresh() {
+    private static var opened = false
+
+    private static func fits(_ now: UIInterfaceOrientation, _ mask: UIInterfaceOrientationMask) -> Bool {
+        switch now {
+        case .portrait: return mask.contains(.portrait)
+        case .portraitUpsideDown: return mask.contains(.portraitUpsideDown)
+        case .landscapeLeft: return mask.contains(.landscapeLeft)
+        case .landscapeRight: return mask.contains(.landscapeRight)
+        default: return true
+        }
+    }
+
+    private static func refresh(lock: Bool) {
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
             var screen = scene.windows.first { $0.isKeyWindow }?.rootViewController
             while let s = screen {
                 s.setNeedsUpdateOfSupportedInterfaceOrientations()
                 // New in iOS 26, so it is looked up by name.
                 let update = NSSelectorFromString("setNeedsUpdateOfPrefersInterfaceOrientationLocked")
-                if s.responds(to: update) { s.perform(update) }
+                if lock, s.responds(to: update) { s.perform(update) }
                 screen = s.presentedViewController
             }
         }
