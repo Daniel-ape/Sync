@@ -7,8 +7,8 @@ permissions:
   contents: read
 jobs:
   shots:
-    runs-on: macos-latest
-    timeout-minutes: 40
+    runs-on: macos-15-intel
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Build and take pictures
@@ -22,7 +22,7 @@ jobs:
           pick() { xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next((x['udid'] for k,v in sorted(d.items(), reverse=True) if 'iOS' in k for x in v if x['name'].startswith('$1')), ''))"; }
           phone=$(pick iPhone); pad=$(pick 'iPad Air'); [ -n "$pad" ] || pad=$(pick iPad)
           echo "phone $phone pad $pad"
-          xcodebuild -project Spola.xcodeproj -scheme Spola -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath sim CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS=arm64 build > sim.log 2>&1 \
+          xcodebuild -project Spola.xcodeproj -scheme Spola -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath sim CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS=x86_64 build > sim.log 2>&1 \
             || { grep -E "error:|fatal" sim.log | sort -u | head -40; tail -20 sim.log; exit 1; }
           app=$(ls -d sim/Build/Products/Debug-iphonesimulator/Spola.app)
           for d in "ipad $pad" "iphone $phone"; do
@@ -33,7 +33,7 @@ jobs:
             for s in $(cat .github/shots.txt); do
               name=$s; [ "$1" = ipad ] && [ "$s" = home ] && name=ipad
               xcrun simctl launch --terminate-running-process "$2" app.spola.ios -demo $name || true
-              sleep 24
+              sleep 40
               xcrun simctl io "$2" screenshot full.png > /dev/null 2>&1
               sips -Z 1000 -s format jpeg -s formatOptions 60 full.png --out small.jpg > /dev/null
               echo "SHOT $1-$s"; base64 -i small.jpg | fold -w 1000; echo "ENDSHOT"

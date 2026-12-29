@@ -1,1 +1,1 @@
-home detail series sources profiles toplist
+series home detail sources
