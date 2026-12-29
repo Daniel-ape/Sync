@@ -128,7 +128,7 @@ struct HomeView: View {
                     if let titles, !titles.isEmpty { withAnimation(.easeOut(duration: 0.3)) { loaded[entry.id] = titles } }
                     if let reason {
                         problem = reason
-                        app.log.add("warn", "Home, \(entry.name): \(reason)")
+                        app.packages.add(log: "warn", "Home, \(entry.name): \(reason)")
                     }
                 }
             }

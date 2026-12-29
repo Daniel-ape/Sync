@@ -17,7 +17,7 @@ struct PlayerScreen: View {
     var body: some View {
         Group {
             if native { NativePlayerScreen(stream: stream, target: target, full: full, finish: finish) }
-            else { VLCPlayerScreen(stream: stream, target: target, full: full, next: next, previous: previous, subtitleSize: app.preferences.subtitleSize, finish: finish) }
+            else { VLCPlayerScreen(stream: stream, target: target, full: full, next: next, previous: previous, subtitleSize: app.preferences.subtitleSize, lift: app.preferences.subtitleLift, finish: finish) }
         }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
@@ -122,7 +122,11 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     @Published var subtitleID = -1
     /// What the person asked for. VLC reports late, so the button follows this and not VLC.
     @Published private(set) var wantsPlay = true
-    let player: VLCMediaPlayer
+    private(set) var player: VLCMediaPlayer
+    private let size: Int
+    private let screen: Double
+    @Published private(set) var lift: Int
+    private var delay = 0
     private var startAt: Double?
     private var stream: Stream?
     private var added: [URL] = []
@@ -142,11 +146,32 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     private var checked = Date()
 
     /// VLC counts backwards here: a lower number gives larger text.
-    init(subtitleSize: Int) {
-        player = VLCMediaPlayer(options: ["--freetype-rel-fontsize=\(subtitleSize)",
-                                          // White text on a solid black box.
-                                          "--freetype-color=16777215", "--freetype-background-color=0", "--freetype-background-opacity=255"])
+    /// `screen` is the height of the lying screen in its own pixels, which is how VLC counts distances.
+    init(subtitleSize: Int, lift: Int, screen: Double) {
+        size = subtitleSize
+        self.screen = screen
+        self.lift = lift
+        player = VLCModel.make(subtitleSize, lift, screen)
         super.init()
+    }
+    private static func make(_ size: Int, _ lift: Int, _ screen: Double) -> VLCMediaPlayer {
+        VLCMediaPlayer(options: ["--freetype-rel-fontsize=\(size)", "--sub-margin=\(Int(screen) * lift / 100)",
+                                        // White text on a solid black box.
+                                        "--freetype-color=16777215", "--freetype-background-color=0", "--freetype-background-opacity=255"])
+    }
+
+    /// VLC reads the position only when it starts, so the film is opened again at the same place.
+    func moveSubtitles(_ lift: Int) {
+        guard lift != self.lift, !closed else { return }
+        self.lift = lift
+        delay = player.currentVideoSubTitleDelay
+        let old = player, view = old.drawable
+        old.delegate = nil
+        reopen {
+            old.drawable = nil
+            self.player = VLCModel.make(self.size, lift, self.screen)
+            self.player.drawable = view
+        }
     }
 
     func open(_ stream: Stream, at position: Double?) {
@@ -218,7 +243,7 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         }
     }
     /// Opens the same file again and goes back to where it was.
-    private func reopen() {
+    private func reopen(_ prepare: (() -> Void)? = nil) {
         guard let stream, !closed else { return }
         lastReopen = Date()
         restoring = true
@@ -228,6 +253,7 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             old.stop()
             DispatchQueue.main.async { [weak self] in
                 guard let self, !self.closed else { return }
+                prepare?()
                 self.open(stream, at: position > 1 ? position : nil)
                 if !self.wantsPlay { self.phase = .paused }
             }
@@ -237,13 +263,14 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     private func restore() {
         guard restoring else { return }
         restoring = false
-        let sound = audioID, text = subtitleID
+        let sound = audioID, text = subtitleID, delay = delay
         for file in added { _ = player.addPlaybackSlave(file, type: .subtitle, enforce: true) }
         if speed != 1 { player.rate = Float(speed) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             guard let self, !self.closed else { return }
             if sound >= 0 { self.pickAudio(sound) }
             self.pickSubtitle(text)
+            if delay != 0 { self.player.currentVideoSubTitleDelay = delay }
         }
     }
     func seek(_ seconds: Double) {
@@ -267,7 +294,7 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         await MainActor.run { addSubtitle(file) }
     }
 
-    func shiftSubtitles(_ seconds: Double) { player.currentVideoSubTitleDelay += Int(seconds * 1_000_000) }
+    func shiftSubtitles(_ seconds: Double) { player.currentVideoSubTitleDelay += Int(seconds * 1_000_000); delay = player.currentVideoSubTitleDelay }
     var subtitleShift: Double { Double(player.currentVideoSubTitleDelay) / 1_000_000 }
 
     func readTracks() {
@@ -360,8 +387,9 @@ private struct VLCPlayerScreen: View {
     @State private var locked = false
     @State private var boosting = false
 
-    init(stream: Stream, target: Target, full: Title, next: Target?, previous: Target?, subtitleSize: Int, finish: @escaping (PlayerResult) -> Void) {
-        _model = StateObject(wrappedValue: VLCModel(subtitleSize: subtitleSize))
+    init(stream: Stream, target: Target, full: Title, next: Target?, previous: Target?, subtitleSize: Int, lift: Int, finish: @escaping (PlayerResult) -> Void) {
+        let screen = UIScreen.main.nativeBounds.size
+        _model = StateObject(wrappedValue: VLCModel(subtitleSize: subtitleSize, lift: lift, screen: Double(min(screen.width, screen.height))))
         self.stream = stream
         self.target = target
         self.full = full
@@ -432,7 +460,7 @@ private struct VLCPlayerScreen: View {
         if let t = model.subtitles.first(where: { Language.matches($0.name, p.subtitleLanguage) }) { return model.pickSubtitle(t.id) }
         for _ in 0..<10 where found.isEmpty { try? await Task.sleep(nanoseconds: 500_000_000) }
         if let s = found.first(where: { $0.lang == p.subtitleLanguage }) {
-            do { try await model.fetch(s) } catch { app.log.add("warn", "Subtitles: \(error.localizedDescription)") }
+            do { try await model.fetch(s) } catch { app.packages.add(log: "warn", "Subtitles: \(error.localizedDescription)") }
         }
     }
 
@@ -614,6 +642,7 @@ private enum PlayerPanel: String, Identifiable {
 
 private struct TrackSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var app: AppModel
     @ObservedObject var model: VLCModel
     let panel: PlayerPanel
     let found: [Subtitle]
@@ -644,6 +673,11 @@ private struct TrackSheet: View {
                         row("Off", model.subtitleID < 0) { model.pickSubtitle(-1) }
                         ForEach(model.subtitles) { t in row(t.name, model.subtitleID == t.id) { model.pickSubtitle(t.id) } }
                     }
+                    Section {
+                        ForEach(SubtitlePlace.all, id: \.lift) { p in
+                            row(p.name, model.lift == p.lift) { app.preferences.subtitleLift = p.lift; model.moveSubtitles(p.lift); dismiss() }
+                        }
+                    } header: { Text("Position") } footer: { Text("The film loads again for a moment and continues where you were.") }
                     Section("Sync") {
                         Stepper(String(format: "Delay %+.1f s", shift), onIncrement: { change(0.5) }, onDecrement: { change(-0.5) })
                     }

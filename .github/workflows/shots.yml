@@ -46,6 +46,10 @@ jobs:
                 sips -Z 1000 -s format jpeg -s formatOptions 60 full.png --out small.jpg > /dev/null
                 echo "LATER $(stat -f %z small.jpg)"
               fi
+              case $name in player*) for n in 1 2 3 4 5; do
+                xcrun simctl io "$2" screenshot full.png > /dev/null 2>&1; sips -Z 800 -s format jpeg -s formatOptions 55 full.png --out p.jpg > /dev/null
+                echo "SHOT $1-$s-$n"; base64 -i p.jpg | fold -w 1000; echo "ENDSHOT"; sleep 5
+              done;; esac
               echo "SHOT $1-$s"; base64 -i small.jpg | fold -w 1000; echo "ENDSHOT"
             done
             xcrun simctl shutdown "$2"

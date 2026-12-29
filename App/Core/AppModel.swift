@@ -3,7 +3,7 @@ import Foundation
 
 @MainActor
 final class AppModel: ObservableObject {
-    let log = AppLog()
+    let packages = PackageStore()
     let catalog = Catalog()
     @Published private(set) var library = Library()
     @Published private(set) var addons: [Addon] = []
@@ -35,7 +35,7 @@ final class AppModel: ObservableObject {
         select(profiles.first { $0.id == UserDefaults.standard.string(forKey: "profile") } ?? profiles[0])
     }
 
-    // MARK: Profiles. Each has its own library, preferences and Trakt login. Debrid and addons are shared.
+    // MARK: Profiles. Each has its own library, preferences and Trakt login. Debrid and packages are shared.
 
     func select(_ new: Profile) {
         settle()
@@ -128,13 +128,13 @@ final class AppModel: ObservableObject {
             Backup.Person(profile: p, library: (try? Data(contentsOf: libraryFile(p))).flatMap { try? JSONDecoder().decode(Library.self, from: $0) } ?? Library(),
                           preferences: restore("preferences" + suffix(p)) ?? Preferences())
         }
-        let backup = Backup(people: people, addons: addons, packages: [])
+        let backup = Backup(people: people, addons: addons, packages: packages.packages.map(\.source).filter { $0.hasPrefix("http") })
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("Sync-backup.json")
         try JSONEncoder().encode(backup).write(to: file, options: .atomic)
         return file
     }
 
-    /// Replaces profiles, lists and history here.
+    /// Replaces profiles, lists and history here. Packages are fetched again from their links.
     func restoreBackup(_ data: Data) async throws -> String {
         guard let backup = try? JSONDecoder().decode(Backup.self, from: data), let first = backup.people.first else { throw EngineError("This file is not a Sync backup") }
         settle()
@@ -147,7 +147,14 @@ final class AppModel: ObservableObject {
         select(first.profile)
         addons = backup.addons
         store(addons, "addons")
-        return "\(backup.people.count) profiles restored."
+        var missing = 0
+        for link in backup.packages {
+            do { _ = try await packages.add(link: link) } catch {
+                missing += 1
+                packages.add(log: "error", "\(link): \(error.localizedDescription)")
+            }
+        }
+        return "\(backup.people.count) profiles restored" + (missing > 0 ? ". \(missing) packages could not be downloaded, see the log." : ".")
     }
 
     func clearHistory() {
@@ -199,7 +206,7 @@ final class AppModel: ObservableObject {
         guard trakt?.isConnected == true else { return }
         Task {
             do { if let client = try await traktClient() { try await work(client) } }
-            catch { log.add("error", "Trakt: \(error.localizedDescription)") }
+            catch { packages.add(log: "error", "Trakt: \(error.localizedDescription)") }
         }
     }
 
@@ -209,7 +216,7 @@ final class AppModel: ObservableObject {
 
     /// The search for one title. It is kept for a while, so opening the same title again shows the sources at once.
     func finder(for target: Target) -> SourceFinder {
-        let key = ([target.id] + addons.filter { $0.enabled && $0.streams }.map(\.id) + services.map(\.rawValue)).joined(separator: " ")
+        let key = ([target.id] + packages.packages.filter(\.enabled).map(\.id) + addons.filter { $0.enabled && $0.streams }.map(\.id) + services.map(\.rawValue)).joined(separator: " ")
         if let old = finders[key], Date().timeIntervalSince(old.made) < 20 * 60, old.finder.running || !old.finder.all.isEmpty { return old.finder }
         let new = SourceFinder()
         finders[key] = (new, Date())
@@ -280,7 +287,7 @@ final class AppModel: ObservableObject {
         if let key = Secrets.read("mdblist") {
             do { all = try await MDBList(key: key).ratings(title.id, title.kind) } catch {
                 complete = false
-                if !Task.isCancelled { log.add("warn", "Ratings: \(error.localizedDescription)") }
+                if !Task.isCancelled { packages.add(log: "warn", "Ratings: \(error.localizedDescription)") }
             }
         }
         if !all.contains(where: { $0.source == "TMDB" }), let id = title.tmdb, let client = tmdb, let r = Rating("tmdb", try? await client.score(id, title.kind)) { all.append(r) }
@@ -342,7 +349,7 @@ final class AppModel: ObservableObject {
             do { return try await client.stream(source, target) } catch {
                 try Task.checkCancellation()
                 last = error
-                log.add("warn", "\(service.name): \(error.localizedDescription)")
+                packages.add(log: "warn", "\(service.name): \(error.localizedDescription)")
             }
         }
         throw last
@@ -409,6 +416,17 @@ final class SourceFinder: ObservableObject {
 
     private func run(_ target: Target, _ app: AppModel) async {
         await withTaskGroup(of: Void.self) { group in
+            group.addTask { @MainActor in
+                await app.packages.search(target.request) { reports in
+                    for r in reports {
+                        self.origins += 1
+                        if r.error != nil { self.problems += 1 }
+                        self.note(r.provider, r.sources.count, r.error)
+                        self.add(r.sources)
+                    }
+                    Task { await self.checkCache(app) }
+                }
+            }
             for addon in app.addons where addon.enabled && addon.streams {
                 group.addTask { @MainActor in
                     self.origins += 1
@@ -419,7 +437,7 @@ final class SourceFinder: ObservableObject {
                     } catch {
                         self.note(addon.name, 0, error.localizedDescription)
                         self.problems += 1
-                        app.log.add("error", "\(addon.name): \(error.localizedDescription)")
+                        app.packages.add(log: "error", "\(addon.name): \(error.localizedDescription)")
                     }
                     await self.checkCache(app)
                 }
@@ -478,7 +496,7 @@ final class SourceFinder: ObservableObject {
                             }
                         }
                         for await (service, found, problem) in group {
-                            guard let found else { app.log.add("error", "\(service.name): \(problem)"); continue }
+                            guard let found else { app.packages.add(log: "error", "\(service.name): \(problem)"); continue }
                             var list = all
                             for i in list.indices where list[i].hash.map(found.contains) == true && !list[i].cachedOn.contains(service) { list[i].cached = list[i].cachedOn + [service] }
                             if list != all { all = list }

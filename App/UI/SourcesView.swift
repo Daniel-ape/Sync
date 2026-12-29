@@ -198,9 +198,9 @@ private struct SourceList: View {
     }
 
     @ViewBuilder private var nothing: some View {
-        let on = app.addons.filter { $0.enabled && $0.streams }.count
+        let on = app.packages.packages.filter(\.enabled).count + app.addons.filter { $0.enabled && $0.streams }.count
         if on == 0 {
-            Message(icon: "puzzlepiece", heading: "No addons yet", text: "Add an addon that provides sources in Settings, Addons.")
+            Message(icon: "shippingbox", heading: "No sources added", text: "Add an addon or a package in Settings. TorBox plays the files but does not find them.")
         } else if finder.all.isEmpty {
             Message(icon: "tray", heading: "No sources", text: "Below you can see what each source answered.")
         } else {
@@ -318,13 +318,13 @@ struct SourceRow: View {
             .padding(.horizontal, 6)
             .frame(width: wide ? 120 : 66).frame(maxHeight: .infinity)
             .background(Theme.quality(r))
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 10) {
-                    if !facts.isEmpty { Text(facts).font(.subheadline.monospacedDigit().weight(.semibold)).foregroundStyle(Theme.paper).layoutPriority(1) }
-                    if !r.tags.isEmpty { Text(r.tags.joined(separator: " · ")).font(.caption.weight(.medium)).foregroundStyle(Theme.paper.opacity(0.75)) }
-                }
-                .lineLimit(1)
-                Text(source.readableName).font(facts.isEmpty && r.tags.isEmpty ? .subheadline : .caption).foregroundStyle(Theme.dim).lineLimit(1)
+            // Size and speed first, then picture and sound, then languages and who made it, and the file name last.
+            VStack(alignment: .leading, spacing: 3) {
+                if !facts.isEmpty { Text(facts).font(.subheadline.monospacedDigit().weight(.semibold)).foregroundStyle(Theme.paper).lineLimit(1).minimumScaleFactor(0.75) }
+                let picture = r.tags + r.more
+                if !picture.isEmpty { Text(picture.joined(separator: " · ")).font(.caption.weight(.medium)).foregroundStyle(Theme.paper.opacity(0.85)).lineLimit(2) }
+                if !origin.isEmpty { Text(origin).font(.caption).foregroundStyle(Theme.paper.opacity(0.7)).lineLimit(1) }
+                Text(source.readableName).font(facts.isEmpty && picture.isEmpty ? .subheadline : .caption).foregroundStyle(Theme.dim).lineLimit(2)
             }
             .padding(.horizontal, wide ? 16 : 10).padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -347,7 +347,15 @@ struct SourceRow: View {
         var parts: [String] = []
         if let size = source.size { parts.append(size < 1_073_741_824 ? "\(Int(size / 1_048_576)) MB" : String(format: "%.1f GB", size / 1_073_741_824)) }
         if let rate = source.bitrate(minutes: minutes) { parts.append(String(format: "%.1f Mbit/s", rate)) }
-        if let n = source.seeders, source.kind == "magnet", source.cachedOn.isEmpty { parts.append("\(n) seeders") }
+        if source.kind == "magnet" {
+            if let n = source.seeders { parts.append("\(n) seeders") }
+            if source.cachedOn.isEmpty { parts.append("Not cached") }
+        }
         return parts.joined(separator: "  ·  ")
+    }
+    private var origin: String {
+        let spoken = Release.languages(source.info ?? source.name)
+        return [spoken.isEmpty ? nil : spoken.prefix(4).joined(separator: ", ") + (spoken.count > 4 ? " +\(spoken.count - 4)" : ""),
+                source.release.group.map { "by " + $0 }, source.fileType, source.kind == "direct" ? source.host : nil].compactMap { $0 }.joined(separator: " · ")
     }
 }

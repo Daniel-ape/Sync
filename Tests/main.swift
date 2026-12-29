@@ -294,6 +294,9 @@ let mdb = Server { $0.contains("bad") ? (403, "{}") : (200, #"{"ratings":[{"sour
 let scores = try await MDBList(key: "k", http: mdb.http).ratings("tt1", .series)
 check("ratings", scores.map { "\($0.source) \($0.value)" } == ["IMDb 8.7", "Rotten Tomatoes 83%", "Letterboxd 4.2", "Trakt 8.2"] && mdb.calls[0].contains("/imdb/show/tt1?apikey=k"))
 check("ratings bad key", await fails { try await MDBList(key: "bad", http: mdb.http).check() } != nil)
+let bigFile = Release("Some.Film.2024.2160p.UHD.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.7.1.Atmos-GROUP.mkv"), small = Release("Some.Film.2024.1080p.WEB-DL.mkv")
+check("file details", bigFile.more == ["7.1"] && bigFile.group == "GROUP" && small.group == nil && Release("Spider-Man").group == nil)
+check("languages", Release.languages("The.French.Dispatch.2021.SWEDISH.1080p 🇫🇮") == ["Finnish", "Swedish"] && Release.languages("The French Dispatch 2021 1080p").isEmpty)
 
 print("\(ok) klarade, \(bad) fel")
 exit(bad == 0 ? 0 : 1)

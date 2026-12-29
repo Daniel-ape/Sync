@@ -22,6 +22,10 @@ struct Release: Equatable {
     var remux: Bool
     var cam: Bool
     var tags: [String]
+    /// Smaller details: edition, colour depth, codec, channels.
+    var more: [String]
+    /// Who made the file, when the name says so.
+    var group: String?
 
     init(_ name: String, quality: String? = nil) {
         func has(_ pattern: String) -> Bool { name.range(of: "(?<![a-zA-Z0-9])(?:\(pattern))(?![a-zA-Z0-9])", options: [.regularExpression, .caseInsensitive]) != nil }
@@ -45,6 +49,42 @@ struct Release: Equatable {
         if hevc { t.append("HEVC") }
         if cam { t.append("Cinema copy") }
         tags = t
+        var m: [String] = []
+        if has("imax") { m.append("IMAX") }
+        if has("extended") { m.append("Extended") } else if has("director'?s[ .]?cut") { m.append("Director's cut") } else if has("unrated") { m.append("Unrated") }
+        if has("10[- .]?bit") { m.append("10-bit") }
+        if has("av1") { m.append("AV1") } else if has("x264|h[ .]?264|avc") { m.append("H.264") }
+        if has("(?:ddp?|dts|truehd|aac|flac|atmos)?[ .]?7[ .]1") { m.append("7.1") } else if !t.contains("Dolby 5.1"), has("(?:ddp?|dts|truehd|aac|flac)?[ .]?5[ .]1") { m.append("5.1") }
+        if has("aac(?:2[ .]0)?") { m.append("AAC") }
+        if has("60 ?fps") { m.append("60 fps") }
+        more = m
+        // Names end with -GROUP. Ordinary titles have spaces or dashes too, so only real release names count.
+        let line = name.split(separator: "\n").first.map(String.init) ?? name
+        let bare = FilePicker.isVideo(line) ? (line as NSString).deletingPathExtension : line
+        group = height > 0 && !bare.contains(" ") ? bare.range(of: "-[A-Za-z0-9]{2,14}$", options: .regularExpression).map { String(bare[$0].dropFirst()) } : nil
+        if let g = group, ["dl", "rip", "hd", "ma", "x", "ray"].contains(g.lowercased()) { group = nil }
+    }
+
+    private static let flags = ["🇸🇪": "Swedish", "🇫🇮": "Finnish", "🇬🇧": "English", "🇺🇸": "English", "🇳🇴": "Norwegian", "🇩🇰": "Danish", "🇩🇪": "German", "🇫🇷": "French", "🇪🇸": "Spanish", "🇲🇽": "Spanish",
+                                "🇮🇹": "Italian", "🇵🇹": "Portuguese", "🇧🇷": "Portuguese", "🇷🇺": "Russian", "🇵🇱": "Polish", "🇳🇱": "Dutch", "🇯🇵": "Japanese", "🇰🇷": "Korean", "🇨🇳": "Chinese", "🇮🇳": "Hindi", "🇹🇷": "Turkish", "🇺🇦": "Ukrainian"]
+    private static let words = [("swedish|swe", "Swedish"), ("finnish|fin", "Finnish"), ("english|eng", "English"), ("norwegian", "Norwegian"), ("danish", "Danish"), ("nordic", "Nordic"), ("german|ger", "German"),
+                                ("french|truefrench|vff", "French"), ("spanish|castellano|latino", "Spanish"), ("italian|ita", "Italian"), ("russian|rus", "Russian"), ("polish", "Polish"), ("hindi", "Hindi"), ("japanese|jpn", "Japanese"), ("korean", "Korean"),
+                                ("multi", "Several languages"), ("dual[ .-]?audio", "Two languages")]
+    private final class Names { let all: [String]; init(_ all: [String]) { self.all = all } }
+    private static let known: NSCache<NSString, Names> = { let c = NSCache<NSString, Names>(); c.countLimit = 3000; return c }()
+
+    /// Languages the text mentions, as flags or as words after the year or the quality. A title such as "The French Dispatch" says nothing about the sound.
+    static func languages(_ text: String) -> [String] {
+        if let old = known.object(forKey: text as NSString) { return old.all }
+        var found: [String] = []
+        func add(_ name: String) { if !found.contains(name) { found.append(name) } }
+        for c in text { if let name = flags[String(c)] { add(name) } }
+        if let start = text.range(of: "(?:19|20)\\d\\d|s\\d\\de\\d\\d|\\d{3,4}p", options: [.regularExpression, .caseInsensitive]) {
+            let rest = String(text[start.upperBound...])
+            for (word, name) in words where rest.range(of: "(?<![a-zA-Z])(?:\(word))(?![a-zA-Z])", options: [.regularExpression, .caseInsensitive]) != nil { add(name) }
+        }
+        known.setObject(Names(found), forKey: text as NSString)
+        return found
     }
     var label: String { cam ? "CAM" : height == 2160 ? "4K" : height > 0 ? "\(height)p" : "Unknown" }
 }
@@ -74,6 +114,8 @@ struct Preferences: Codable, Equatable {
     var subtitleLanguage = "swe"
     var autoSubtitles = true
     var subtitleSize = 16
+    /// How far up the subtitles are moved, in hundredths of the screen.
+    var subtitleLift = 0
     // Look
     var posterSize = "medium"
     /// "portrait", "landscape" or "free".
@@ -96,11 +138,15 @@ struct Preferences: Codable, Equatable {
         read(.maxHeight, &maxHeight); read(.minHeight, &minHeight); read(.maxGB, &maxGB); read(.hideCam, &hideCam); read(.hideHDR, &hideHDR)
         read(.hideHEVC, &hideHEVC); read(.onlyCached, &onlyCached); read(.sortBy, &sortBy); read(.autoPlay, &autoPlay); read(.autoNext, &autoNext)
         read(.resume, &resume); read(.skip, &skip); read(.speed, &speed); read(.audioLanguage, &audioLanguage); read(.externalPlayer, &externalPlayer)
-        read(.subtitleLanguage, &subtitleLanguage); read(.autoSubtitles, &autoSubtitles); read(.subtitleSize, &subtitleSize)
+        read(.subtitleLanguage, &subtitleLanguage); read(.autoSubtitles, &autoSubtitles); read(.subtitleSize, &subtitleSize); read(.subtitleLift, &subtitleLift)
         read(.posterSize, &posterSize); read(.startPage, &startPage); read(.hiddenRows, &hiddenRows); read(.homeRows, &homeRows); read(.prefetch, &prefetch); read(.listOrder, &listOrder); read(.searches, &searches); read(.rotation, &rotation)
         hiddenRows = hiddenRows.map(OldNames.english)
         homeRows = homeRows?.map { row in var row = row; row.name = OldNames.english(row.name); return row }
     }
+}
+
+enum SubtitlePlace {
+    static let all: [(name: String, lift: Int)] = [("Bottom", 0), ("A little higher", 6), ("Higher", 14), ("Middle", 42), ("Top", 80)]
 }
 
 enum Language {

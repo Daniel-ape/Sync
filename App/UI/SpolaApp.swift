@@ -22,7 +22,7 @@ struct SpolaApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(app)
-                .environmentObject(app.log)
+                .environmentObject(app.packages)
                 .environmentObject(dock)
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
@@ -52,6 +52,8 @@ struct RootView: View {
         .task {
             // Version 2.0 to 2.2 could set episode alerts. The calendar is gone, so they must not go off.
             UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            await app.packages.warmUp()
         }
         .alert(app.notice ?? "", isPresented: Binding(get: { app.notice != nil }, set: { if !$0 { app.notice = nil } })) { Button("OK") {} }
     }
@@ -257,10 +259,41 @@ private struct DemoView: View {
         case "cloud": CloudView().overlay(alignment: .top) { Dock(tab: .constant(.cloud)) {} }
         case "toplist": NavigationStack { ShelfView(shelf: .catalog("Top rated popular series", .series, .rated)) }
         case "settings": SettingsView()
+        case "packages": NavigationStack { PackagesView() }
+        case "rows":
+            List {
+                ForEach(["Some.Film.2024.2160p.UHD.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.7.1.Atmos-GROUP.mkv", "Some.Film.2024.1080p.WEB-DL.DDP5.1.H.264.MULTi-GROUP.mkv", "Some Film 2024 720p"], id: \.self) { name in
+                    SourceRow(source: Source(provider: "My cloud", url: name, name: name, kind: "direct", size: Double(name.count) * 400_000_000, seeders: 12, info: name + " 🇸🇪 🇬🇧"), minutes: 120)
+                        .listRowBackground(Theme.ink).listRowSeparator(.hidden)
+                }
+            }
+            .listStyle(.plain).background(Theme.ink)
+        case "player", "playertop": PlayerDemo(lift: screen == "player" ? 0 : 80)
         case "wide":
             SettingsView().overlay(alignment: .top) { Dock(tab: .constant(.settings)) {} }
                 .task { try? await Task.sleep(nanoseconds: 2_000_000_000); Orientation.set(.landscape, lock: false) }
         default: HomeView(openSettings: {})
+        }
+    }
+}
+
+/// A free short film from the Blender Foundation, with subtitles in the file.
+private struct PlayerDemo: View {
+    @EnvironmentObject private var app: AppModel
+    let lift: Int
+    @State private var ready = false
+    private let film = Title(id: "tt1727587", kind: .movie, name: "Sintel")
+    var body: some View {
+        Group {
+            if ready {
+                PlayerScreen(stream: Stream(url: "https://download.blender.org/durian/movies/Sintel.2010.720p.mkv", name: "Sintel"), native: false, target: Target(title: film), full: film, next: nil) { _ in }
+            } else { Color.black }
+        }
+        .onAppear {
+            app.preferences.subtitleLanguage = "eng"
+            app.preferences.subtitleLift = lift
+            app.report(Target(title: film), position: 106, duration: 888, full: film)
+            ready = true
         }
     }
 }

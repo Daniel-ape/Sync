@@ -55,6 +55,7 @@ struct AddonClient {
             guard let url else { return nil }
             var source = Source(provider: addon.name, url: url, name: name, kind: kind)
             source.fileName = file
+            source.info = text
             source.size = s["behaviorHints"]["videoSize"].double ?? AddonClient.size(text)
             source.seeders = AddonClient.seeders(text)
             source.headers = s["behaviorHints"]["proxyHeaders"]["request"].stringMap

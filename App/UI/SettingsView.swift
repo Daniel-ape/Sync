@@ -3,11 +3,12 @@ import UniformTypeIdentifiers
 
 /// Every page under Settings.
 private enum SettingsPage: Hashable {
-    case addons, filters, service(Service), trakt, tmdb, ratings, playback, subtitles, rows, look, storage, backup, log, about
+    case addons, packages, filters, service(Service), trakt, tmdb, ratings, playback, subtitles, rows, look, storage, backup, log, about
 
     var name: String {
         switch self {
         case .addons: return "Addons"
+        case .packages: return "Packages"
         case .filters: return "Filters and sorting"
         case .service(let s): return s.name
         case .trakt: return "Trakt"
@@ -26,6 +27,7 @@ private enum SettingsPage: Hashable {
     var icon: String {
         switch self {
         case .addons: return "puzzlepiece.fill"
+        case .packages: return "shippingbox.fill"
         case .filters: return "line.3.horizontal.decrease"
         case .service: return "bolt.fill"
         case .trakt: return "arrow.triangle.2.circlepath"
@@ -44,6 +46,7 @@ private enum SettingsPage: Hashable {
     @MainActor @ViewBuilder var page: some View {
         switch self {
         case .addons: AddonsView()
+        case .packages: PackagesView()
         case .filters: SourceSettings()
         case .service(let s): ServiceView(service: s)
         case .trakt: TraktView()
@@ -65,6 +68,7 @@ private enum SettingsPage: Hashable {
 struct SettingsView: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var dock: DockState
+    @EnvironmentObject private var store: PackageStore
     @Environment(\.horizontalSizeClass) private var width
     @State private var chosen = SettingsPage.addons
     var switchProfile: () -> Void = {}
@@ -149,7 +153,7 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private func sections<R: View>(@ViewBuilder _ row: @escaping (SettingsPage) -> R) -> some View {
-        Section("Sources") { row(.addons); row(.filters) }
+        Section("Sources") { row(.addons); row(.packages); row(.filters) }
         Section("Cloud services") {
             // The connected ones first.
             ForEach(Service.allCases.filter(app.services.contains) + Service.allCases.filter { !app.services.contains($0) }) { row(.service($0)) }
@@ -163,6 +167,7 @@ struct SettingsView: View {
     private func value(_ p: SettingsPage) -> String {
         switch p {
         case .addons: let n = app.addons.filter(\.enabled).count; return n == 0 ? "None yet" : "\(n) on"
+        case .packages: let n = store.packages.filter(\.enabled).count; return n == 0 ? "None yet" : "\(n) on"
         case .filters: return app.preferences.maxHeight == 2160 ? "Up to 4K" : "Up to \(app.preferences.maxHeight)p"
         case .service, .tmdb: return inUse(p) ? "Connected" : "Not connected"
         case .ratings: return inUse(p) ? "All sites" : "IMDb only"
@@ -178,6 +183,7 @@ struct SettingsView: View {
     private func inUse(_ p: SettingsPage) -> Bool {
         switch p {
         case .addons: return app.addons.contains { $0.enabled }
+        case .packages: return store.packages.contains { $0.enabled }
         case .service(let s): return app.services.contains(s)
         case .trakt: return app.trakt?.isConnected == true
         case .tmdb: return app.hasTMDB
@@ -302,6 +308,7 @@ private struct SubtitleSettings: View {
                 Toggle("Turn on automatically", isOn: $app.preferences.autoSubtitles)
                 Picker("Language", selection: $app.preferences.subtitleLanguage) { ForEach(Language.all, id: \.0) { Text($0.1).tag($0.0) } }
                 Picker("Size", selection: $app.preferences.subtitleSize) { Text("Small").tag(20); Text("Normal").tag(16); Text("Large").tag(12); Text("Extra large").tag(9) }
+                Picker("Position", selection: $app.preferences.subtitleLift) { ForEach(SubtitlePlace.all, id: \.lift) { Text($0.name).tag($0.lift) } }
             }
             Section("Audio") {
                 Picker("Language", selection: $app.preferences.audioLanguage) { Text("File default").tag(""); ForEach(Language.all, id: \.0) { Text($0.1).tag($0.0) } }
@@ -493,6 +500,102 @@ struct TraktView: View {
     }
 }
 
+struct PackagesView: View {
+    @EnvironmentObject private var store: PackageStore
+    @State private var link = ""
+    @State private var busy = false
+    @State private var message = ""
+
+    var body: some View {
+        List {
+            Section {
+                TextField("Link to a vendor or package", text: $link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button(busy ? "Loading…" : "Add") { add(link) }.disabled(busy || link.isEmpty)
+            } footer: { Text(message.isEmpty ? "The same links as in Syncler. Only add packages from someone you trust, they run code in the app." : message) }
+            Section("Installed") {
+                ForEach(store.packages) { package in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle(isOn: Binding(get: { package.enabled }, set: { store.setEnabled(package, $0) })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(package.name)
+                                Text(package.type.capitalized + (package.providers.isEmpty ? "" : " · \(package.providers.count) sources") + (package.needsAppToken == true ? " · may need Syncler's key" : "")).font(.caption).foregroundStyle(Theme.dim)
+                            }
+                        }
+                        ForEach(package.accounts) { account in
+                            NavigationLink { PackageAccountView(package: package, account: account) } label: {
+                                Label(account.name + (store.secret(package, account) == nil ? " · sign in" : " · signed in"), systemImage: "key.fill").font(.footnote)
+                            }
+                        }
+                    }
+                    .swipeActions { Button("Remove", role: .destructive) { store.remove(package) } }
+                }
+                Button("Check for updates") {
+                    busy = true
+                    Task {
+                        let n = await store.updateAll()
+                        message = n == 0 ? "No newer versions." : "\(n) packages updated."
+                        busy = false
+                    }
+                }
+                .disabled(busy)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.ink)
+        .navigationTitle("Packages")
+    }
+
+    private func add(_ address: String) {
+        busy = true
+        message = ""
+        Task {
+            do {
+                switch try await store.add(link: address) {
+                case .installed(let name): message = "\(name) is installed."
+                case .vendor(let name, let entries):
+                    guard !entries.isEmpty else { throw EngineError("\(name) contains no packages") }
+                    message = "Installing \(entries.count) packages from \(name)…"
+                    let result = await store.addAll(entries)
+                    message = "\(result.done.count) of \(entries.count) packages from \(name) installed." + (result.failed.isEmpty ? "" : "\n\nThese failed:\n" + result.failed.joined(separator: "\n"))
+                }
+            } catch {
+                message = "Failed: \(error.localizedDescription)"
+                store.add(log: "error", "\(address): \(error.localizedDescription)")
+            }
+            busy = false
+        }
+    }
+}
+
+private struct PackageAccountView: View {
+    @EnvironmentObject private var store: PackageStore
+    @Environment(\.dismiss) private var dismiss
+    let package: InstalledPackage
+    let account: PackageAccount
+    @State private var token = ""
+    @State private var user = ""
+    @State private var password = ""
+    var body: some View {
+        Form {
+            Section {
+                if account.type == "basic" {
+                    TextField("Username", text: $user).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    SecureField("Password", text: $password)
+                } else { SecureField("Key", text: $token) }
+                Button("Save") {
+                    store.setSecret(package, account, account.type == "basic" ? AccountSecret(username: user, password: password) : AccountSecret(token: token))
+                    dismiss()
+                }
+                .disabled(account.type == "basic" ? user.isEmpty : token.isEmpty)
+                if store.secret(package, account) != nil { Button("Sign out", role: .destructive) { store.setSecret(package, account, nil); dismiss() } }
+            } footer: {
+                Text(account.allowedDomains.isEmpty ? "Your details are given to the package \(package.name), which decides where they are sent. Only continue if you trust it." : "Sent to \(account.allowedDomains.joined(separator: ", ")) by the package \(package.name).")
+            }
+        }
+        .navigationTitle(account.name)
+    }
+}
+
 private struct AddonsView: View {
     @EnvironmentObject private var app: AppModel
     @State private var link = ""
@@ -530,20 +633,20 @@ private struct AddonsView: View {
 }
 
 private struct LogView: View {
-    @EnvironmentObject private var log: AppLog
+    @EnvironmentObject private var log: PackageStore
     var body: some View {
-        List(log.lines.reversed()) { line in
+        List(log.log.reversed()) { line in
             Text(line.text).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                 .foregroundStyle(line.level == "error" ? Theme.accent : line.level == "warn" ? Theme.gold : Theme.paper)
         }
         .scrollContentBackground(.hidden)
         .background(Theme.ink)
-        .overlay { if log.lines.isEmpty { Text("The log is empty").foregroundStyle(Theme.dim) } }
+        .overlay { if log.log.isEmpty { Text("The log is empty").foregroundStyle(Theme.dim) } }
         .navigationTitle("Log")
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Button("Clear") { log.clear() }
-                ShareLink(item: log.text)
+                Button("Clear") { log.clearLog() }
+                ShareLink(item: log.logText)
             }
         }
     }
