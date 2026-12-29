@@ -233,6 +233,9 @@ private struct DemoView: View {
         case "cloud": CloudView().overlay(alignment: .top) { Dock(tab: .constant(.cloud)) {} }
         case "toplist": NavigationStack { ShelfView(shelf: .catalog("Top rated popular series", .series, .rated)) }
         case "settings": SettingsView()
+        case "wide":
+            SettingsView().overlay(alignment: .top) { Dock(tab: .constant(.settings)) {} }
+                .task { try? await Task.sleep(nanoseconds: 2_000_000_000); Orientation.set(.landscape, lock: false) }
         default: HomeView(openSettings: {})
         }
     }

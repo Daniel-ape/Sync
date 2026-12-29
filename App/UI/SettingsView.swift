@@ -1,66 +1,92 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Every page under Settings.
+private enum SettingsPage: Hashable {
+    case addons, filters, service(Service), trakt, tmdb, playback, subtitles, rows, look, storage, backup, log, about
+
+    var name: String {
+        switch self {
+        case .addons: return "Addons"
+        case .filters: return "Filters and sorting"
+        case .service(let s): return s.name
+        case .trakt: return "Trakt"
+        case .tmdb: return "TMDB"
+        case .playback: return "Playback"
+        case .subtitles: return "Subtitles and audio"
+        case .rows: return "Home rows"
+        case .look: return "Screen and posters"
+        case .storage: return "Storage and history"
+        case .backup: return "Backup"
+        case .log: return "Log"
+        case .about: return "About Sync"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .addons: return "puzzlepiece.fill"
+        case .filters: return "line.3.horizontal.decrease"
+        case .service: return "bolt.fill"
+        case .trakt: return "arrow.triangle.2.circlepath"
+        case .tmdb: return "film.stack.fill"
+        case .playback: return "play.fill"
+        case .subtitles: return "captions.bubble.fill"
+        case .rows: return "square.stack.fill"
+        case .look: return "paintbrush.fill"
+        case .storage: return "internaldrive.fill"
+        case .backup: return "externaldrive.fill"
+        case .log: return "text.alignleft"
+        case .about: return "info"
+        }
+    }
+    @MainActor @ViewBuilder var page: some View {
+        switch self {
+        case .addons: AddonsView()
+        case .filters: SourceSettings()
+        case .service(let s): ServiceView(service: s)
+        case .trakt: TraktView()
+        case .tmdb: TMDBRows()
+        case .playback: PlaybackSettings()
+        case .subtitles: SubtitleSettings()
+        case .rows: HomeEditor()
+        case .look: LookSettings()
+        case .storage: StorageSettings()
+        case .backup: BackupView()
+        case .log: LogView()
+        case .about: AboutView()
+        }
+    }
+}
+
+/// A list of pages. On an iPad lying down the list stays to the left and the chosen page opens beside it.
 struct SettingsView: View {
     @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var dock: DockState
+    @Environment(\.horizontalSizeClass) private var width
+    @State private var chosen = SettingsPage.addons
     var switchProfile: () -> Void = {}
 
     var body: some View {
+        GeometryReader { g in
+            if width == .regular && g.size.width >= 950 { columns(g.size.width) } else { single }
+        }
+        .background(Theme.ink)
+    }
+
+    private var single: some View {
         NavigationStack {
             List {
                 PageTitle(name: "Settings").listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-                Section {
-                    Button(action: switchProfile) {
-                        HStack(spacing: 14) {
-                            ProfileMark(profile: app.profile, size: 58)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(app.profile.name).font(.title3.weight(.bold)).foregroundStyle(Theme.paper)
-                                Text("Switch or edit profile").font(.subheadline).foregroundStyle(Theme.dim)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.dim)
-                        }
-                        .padding(.vertical, 6).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                profile(58)
+                sections { p in
+                    NavigationLink {
+                        p.page.scrollContentBackground(.hidden)
+                            .readableRows()
+                            .background(Theme.ink)
+                            .navigationBarTitleDisplayMode(.inline)
+                            .withoutDock().toolbar(.visible, for: .navigationBar)
+                    } label: { line(p) }
                 }
-                Section("Sources") {
-                    go("Addons", "puzzlepiece.fill", count(app.addons.filter(\.enabled).count), on: app.addons.contains { $0.enabled }) { AddonsView() }
-                    go("Filters and sorting", "line.3.horizontal.decrease", app.preferences.maxHeight == 2160 ? "Up to 4K" : "Up to \(app.preferences.maxHeight)p") { SourceSettings() }
-                }
-                Section("Cloud services") {
-                    // The connected ones first.
-                    ForEach(Service.allCases.filter(app.services.contains) + Service.allCases.filter { !app.services.contains($0) }) { s in
-                        go(s.name, "bolt.fill", state(app.services.contains(s)), on: app.services.contains(s)) { ServiceView(service: s) }
-                    }
-                }
-                Section("Accounts") {
-                    go("Trakt", "arrow.triangle.2.circlepath", app.trakt?.isConnected == true ? app.trakt?.user ?? "Connected" : state(false), on: app.trakt?.isConnected == true) { TraktView() }
-                    go("TMDB", "film.stack.fill", state(app.hasTMDB), on: app.hasTMDB) { TMDBRows() }
-                }
-                Section("Watching") {
-                    go("Playback", "play.fill", app.preferences.autoPlay ? "Starts right away" : "Shows sources") { PlaybackSettings() }
-                    go("Subtitles and audio", "captions.bubble.fill", app.preferences.autoSubtitles ? Language.all.first { $0.0 == app.preferences.subtitleLanguage }?.1 ?? "" : "Off") { SubtitleSettings() }
-                }
-                Section("Appearance") {
-                    go("Home rows", "square.stack.fill", "\(app.preferences.home.count) rows") { HomeEditor() }
-                    go("Screen and posters", "paintbrush.fill", ["portrait": "Locked portrait", "landscape": "Locked landscape"][app.preferences.rotation] ?? "Follows device") { LookSettings() }
-                }
-                Section("App") {
-                    go("Storage and history", "internaldrive.fill") { StorageSettings() }
-                    go("Backup", "externaldrive.fill") { BackupView() }
-                    go("Log", "text.alignleft") { LogView() }
-                }
-                Section {
-                    VStack(spacing: 12) {
-                        SyncLogo(height: 34)
-                        Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")").font(.footnote.monospacedDigit()).foregroundStyle(Theme.dim)
-                        Text("Sync contains no movies or series. You choose your own sources and are responsible for them being legal. Titles come from Cinemeta, and from Trakt and TMDB if you connect them. This product uses the TMDB API but is not endorsed or certified by TMDB. Subtitles come from OpenSubtitles.")
-                            .font(.caption).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity).padding(.vertical, 12)
-                }
-                .listRowBackground(Color.clear)
             }
             .movesDock()
             .scrollContentBackground(.hidden)
@@ -70,29 +96,123 @@ struct SettingsView: View {
         }
     }
 
-    private func count(_ n: Int) -> String { n == 0 ? "None yet" : "\(n) on" }
-    private func state(_ on: Bool) -> String { on ? "Connected" : "Not connected" }
+    private func columns(_ room: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            List {
+                Text("Settings").font(Theme.display(44)).foregroundStyle(Theme.paper).accessibilityAddTraits(.isHeader)
+                    .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                profile(46)
+                sections { p in
+                    Button { chosen = p } label: { line(p).contentShape(Rectangle()) }
+                        .buttonStyle(.plain)
+                        .listRowBackground(p == chosen ? Color(hex: 0x3A3A3C) : Theme.panel)
+                        .accessibilityAddTraits(p == chosen ? .isSelected : [])
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .frame(width: min(max(room * 0.36, 360), 430))
+            Rectangle().fill(Theme.line).frame(width: 1).ignoresSafeArea(edges: .bottom)
+            // A new stack for each page, so that going back never leads to another one.
+            NavigationStack {
+                chosen.page.scrollContentBackground(.hidden)
+                    .background(Theme.ink)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar(.visible, for: .navigationBar)
+            }
+            .id(chosen)
+            .frame(maxWidth: .infinity)
+        }
+        // Both columns begin below the dock, which stays put on this page.
+        .padding(.top, 62)
+        .onAppear { dock.set(false) }
+    }
+
+    private func profile(_ size: CGFloat) -> some View {
+        Section {
+            Button(action: switchProfile) {
+                HStack(spacing: 14) {
+                    ProfileMark(profile: app.profile, size: size)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(app.profile.name).font(.title3.weight(.bold)).foregroundStyle(Theme.paper)
+                        Text("Switch or edit profile").font(.subheadline).foregroundStyle(Theme.dim)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.dim)
+                }
+                .padding(.vertical, 6).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder private func sections<R: View>(@ViewBuilder _ row: @escaping (SettingsPage) -> R) -> some View {
+        Section("Sources") { row(.addons); row(.filters) }
+        Section("Cloud services") {
+            // The connected ones first.
+            ForEach(Service.allCases.filter(app.services.contains) + Service.allCases.filter { !app.services.contains($0) }) { row(.service($0)) }
+        }
+        Section("Accounts") { row(.trakt); row(.tmdb) }
+        Section("Watching") { row(.playback); row(.subtitles) }
+        Section("Appearance") { row(.rows); row(.look) }
+        Section("App") { row(.storage); row(.backup); row(.log); row(.about) }
+    }
+
+    private func value(_ p: SettingsPage) -> String {
+        switch p {
+        case .addons: let n = app.addons.filter(\.enabled).count; return n == 0 ? "None yet" : "\(n) on"
+        case .filters: return app.preferences.maxHeight == 2160 ? "Up to 4K" : "Up to \(app.preferences.maxHeight)p"
+        case .service, .tmdb: return inUse(p) ? "Connected" : "Not connected"
+        case .trakt: return inUse(p) ? app.trakt?.user ?? "Connected" : "Not connected"
+        case .playback: return app.preferences.autoPlay ? "Starts right away" : "Shows sources"
+        case .subtitles: return app.preferences.autoSubtitles ? Language.all.first { $0.0 == app.preferences.subtitleLanguage }?.1 ?? "" : "Off"
+        case .rows: return "\(app.preferences.home.count) rows"
+        case .look: return ["portrait": "Locked portrait", "landscape": "Locked landscape"][app.preferences.rotation] ?? "Follows device"
+        case .about: return AboutView.version
+        case .storage, .backup, .log: return ""
+        }
+    }
+    private func inUse(_ p: SettingsPage) -> Bool {
+        switch p {
+        case .addons: return app.addons.contains { $0.enabled }
+        case .service(let s): return app.services.contains(s)
+        case .trakt: return app.trakt?.isConnected == true
+        case .tmdb: return app.hasTMDB
+        default: return true
+        }
+    }
 
     /// A line with an icon tile: red when it is in use, grey when nothing is connected.
-    private func go<D: View>(_ name: String, _ icon: String, _ value: String = "", on: Bool = true, @ViewBuilder _ page: @escaping () -> D) -> some View {
-        NavigationLink {
-            page().scrollContentBackground(.hidden)
-                .readableRows()
-                .background(Theme.ink)
-                .navigationBarTitleDisplayMode(.inline)
-                .withoutDock().toolbar(.visible, for: .navigationBar)
-        } label: {
-            HStack(spacing: 14) {
-                Image(systemName: icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 32, height: 32)
-                    .background(on ? Theme.accent : Color(hex: 0x4A4A4A), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .accessibilityHidden(true)
-                Text(name).foregroundStyle(Theme.paper)
-                Spacer(minLength: 12)
-                Text(value).font(.subheadline).foregroundStyle(Theme.dim).lineLimit(1)
-            }
-            .padding(.vertical, 3)
+    private func line(_ p: SettingsPage) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: p.icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 32, height: 32)
+                .background(inUse(p) ? Theme.accent : Color(hex: 0x4A4A4A), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .accessibilityHidden(true)
+            Text(p.name).foregroundStyle(Theme.paper).lineLimit(1).layoutPriority(1)
+            Spacer(minLength: 12)
+            Text(value(p)).font(.subheadline).foregroundStyle(Theme.dim).lineLimit(1)
         }
+        .padding(.vertical, 3)
+    }
+}
+
+private struct AboutView: View {
+    static var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "" }
+    var body: some View {
+        List {
+            Section {
+                VStack(spacing: 14) {
+                    SyncLogo(height: 44)
+                    Text("Version \(Self.version)").font(.footnote.monospacedDigit()).foregroundStyle(Theme.dim)
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 20)
+            }
+            .listRowBackground(Color.clear)
+            Section { Text("Sync contains no movies or series. You choose your own sources and are responsible for them being legal.") }
+            Section { Text("Titles come from Cinemeta, and from Trakt and TMDB if you connect them. This product uses the TMDB API but is not endorsed or certified by TMDB. Subtitles come from OpenSubtitles.") }
+        }
+        .font(.subheadline).foregroundStyle(Theme.paper)
+        .navigationTitle("About Sync")
     }
 }
 
