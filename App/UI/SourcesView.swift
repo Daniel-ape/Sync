@@ -144,9 +144,10 @@ private struct SourceList: View {
                 .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
 
                 Section {
+                    // New answers slide into their place in the list.
                     ForEach(shown) { source in
                         Button { open(source, native: false) } label: { SourceRow(source: source, minutes: full?.minutes ?? target.title.minutes, busy: opening == source.id) }
-                            .buttonStyle(.plain)
+                            .buttonStyle(Press(depth: 0.98))
                             .contextMenu { menu(source) }
                     }
                 }
@@ -176,6 +177,7 @@ private struct SourceList: View {
                 }
             }
             .listStyle(.plain)
+            .animation(.easeOut(duration: 0.3), value: shown.map(\.id))
             .scrollContentBackground(.hidden)
             .background(Theme.ink)
             .ignoresSafeArea(edges: .top)

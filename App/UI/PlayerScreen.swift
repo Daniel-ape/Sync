@@ -436,7 +436,7 @@ private struct VLCPlayerScreen: View {
         Button { locked = false; showControls() } label: {
             Label("Unlock", systemImage: "lock.fill").font(.headline).padding(.horizontal, 22).frame(minHeight: 52).liquidGlass(in: Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Press(depth: 0.88))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(.bottom, 36)
     }
 
@@ -476,12 +476,12 @@ private struct VLCPlayerScreen: View {
                         control("backward.end.fill", "Previous episode", previous != nil) { leave(.previous) }
                         control("gobackward.\(app.preferences.skip)", "Back \(app.preferences.skip) seconds") { model.seek(model.time - skip); showControls() }
                         Button { model.toggle(); showControls() } label: {
-                            Image(systemName: model.wantsPlay ? "pause.fill" : "play.fill").font(.title2.weight(.bold))
+                            Image(systemName: model.wantsPlay ? "pause.fill" : "play.fill").font(.title2.weight(.bold)).swapSymbol()
                                 .frame(maxWidth: .infinity, minHeight: 58)
                                 .background { RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.accent).frame(maxWidth: 220) }
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain).accessibilityLabel(model.wantsPlay ? "Pause" : "Play")
+                        .buttonStyle(Press(depth: 0.88)).accessibilityLabel(model.wantsPlay ? "Pause" : "Play")
                         control("goforward.\(app.preferences.skip)", "Forward \(app.preferences.skip) seconds") { model.seek(model.time + skip); showControls() }
                         control("forward.end.fill", "Next episode", next != nil) { leave(.next) }
                     }
@@ -500,11 +500,11 @@ private struct VLCPlayerScreen: View {
         Button(action: action) {
             Image(systemName: icon).font(.title2.weight(.semibold)).foregroundStyle(on ? Theme.accent : Color.white.opacity(0.35)).frame(maxWidth: .infinity, minHeight: 58).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).disabled(!on).accessibilityLabel(label)
+        .buttonStyle(Press(depth: 0.88)).disabled(!on).accessibilityLabel(label)
     }
 
     private func button(_ icon: String, _ label: String, _ size: CGFloat = 24, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).font(.system(size: size, weight: .semibold)).foregroundStyle(Theme.accent).frame(width: size + 32, height: size + 32).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(label)
+        Button(action: action) { Image(systemName: icon).font(.system(size: size, weight: .semibold)).foregroundStyle(Theme.accent).frame(width: size + 32, height: size + 32).contentShape(Rectangle()) }.buttonStyle(Press(depth: 0.88)).accessibilityLabel(label)
     }
 
     private func clock(_ seconds: Double) -> String {
@@ -524,12 +524,13 @@ private struct Timeline: View {
     var body: some View {
         GeometryReader { g in
             let part: CGFloat = duration > 0 ? CGFloat(min(max(time / duration, 0), 1)) : 0
-            let knob: CGFloat = dragging ? 22 : 14
+            let knob: CGFloat = dragging ? 24 : 14, line: CGFloat = dragging ? 7 : 4
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.4)).frame(height: 3)
-                Capsule().fill(Theme.accent).frame(width: g.size.width * part, height: 3)
+                Capsule().fill(Color.white.opacity(0.3)).frame(height: line)
+                Capsule().fill(Theme.accent).frame(width: g.size.width * part, height: line)
                 Circle().fill(Theme.accent).frame(width: knob, height: knob).offset(x: (g.size.width - knob) * part)
             }
+            .animation(.spring(response: 0.25, dampingFraction: 0.8), value: dragging)
             .frame(width: g.size.width, height: g.size.height, alignment: .leading)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)

@@ -60,7 +60,7 @@ struct RootView: View {
     @ViewBuilder private var tabs: some View {
         if width == .regular {
             // Every page runs full height under the floating dock. Only a soft shade keeps the clock readable.
-            page(tab).overlay(alignment: .top) {
+            ZStack { page(tab).id(tab).transition(.opacity) }.animation(.easeOut(duration: 0.22), value: tab).overlay(alignment: .top) {
                 ZStack(alignment: .top) {
                     if tab != .home {
                         LinearGradient(colors: [Theme.ink.opacity(0.9), Theme.ink.opacity(0)], startPoint: .top, endPoint: .bottom)
@@ -162,10 +162,10 @@ private struct Dock: View {
     var body: some View {
         HStack(spacing: 4) {
             Button(action: switchProfile) { ProfileMark(profile: app.profile, size: 30).clipShape(Circle()).frame(width: 46, height: 44) }
-                .buttonStyle(.plain).accessibilityLabel("Switch profile, \(app.profile.name)")
+                .buttonStyle(Press()).accessibilityLabel("Switch profile, \(app.profile.name)")
             ForEach(Page.allCases) { p in
-                Button { withAnimation(.easeOut(duration: 0.25)) { tab = p } } label: {
-                    Image(systemName: tab == p ? p.chosenIcon : p.icon).font(.system(size: 17, weight: tab == p ? .bold : .semibold))
+                Button { withAnimation(.spring(response: 0.36, dampingFraction: 0.72)) { tab = p } } label: {
+                    Image(systemName: tab == p ? p.chosenIcon : p.icon).font(.system(size: 17, weight: tab == p ? .bold : .semibold)).swapSymbol()
                         .foregroundStyle(Theme.paper.opacity(tab == p ? 1 : 0.75))
                         .frame(width: 48, height: 44)
                         .background {
@@ -174,7 +174,7 @@ private struct Dock: View {
                         }
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain).accessibilityLabel(p.name).accessibilityAddTraits(tab == p ? .isSelected : [])
+                .buttonStyle(Press()).accessibilityLabel(p.name).accessibilityAddTraits(tab == p ? .isSelected : [])
             }
         }
         .padding(.horizontal, 5)
@@ -201,7 +201,7 @@ struct WatchingView: View {
                             Text(kind.label).font(Theme.display(26)).foregroundStyle(Theme.paper)
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: ContinueCard.size(width == .regular).width), spacing: 16)], alignment: .leading, spacing: 20) {
                                 ForEach(some) { item in
-                                    Button { resume = item.target } label: { ContinueCard(item: item) }.buttonStyle(.plain)
+                                    Button { resume = item.target } label: { ContinueCard(item: item) }.buttonStyle(Press())
                                         .contextMenu { Button("Remove from here", role: .destructive) { app.removeFromContinue(item) } }
                                 }
                             }

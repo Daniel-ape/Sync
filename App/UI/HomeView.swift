@@ -19,12 +19,15 @@ struct HomeView: View {
                     if width == .regular { WideHero(titles: featured) }
                     else if let first = featured.first { Hero(title: first) }
                     if app.services.isEmpty && !loaded.isEmpty { setup }
-                    ForEach(app.preferences.home) { row($0) }
+                    if finished || !loaded.isEmpty {
+                        if featured.isEmpty { Color.clear.frame(height: 90) }
+                        ForEach(app.preferences.home) { row($0) }
+                    }
                     if loaded.isEmpty {
                         if let error {
                             Message(icon: "wifi.slash", heading: "The catalog did not load", text: error, button: "Try again") { Task { await load(again: true) } }.padding(.top, 120)
                         } else if !finished {
-                            ProgressView().frame(maxWidth: .infinity).padding(.top, 260)
+                            HomeSkeleton().transition(.opacity)
                         }
                     }
                     if finished || !loaded.isEmpty {
@@ -35,7 +38,7 @@ struct HomeView: View {
                 .padding(.bottom, 24)
             }
             .movesDock()
-            .ignoresSafeArea(edges: featured.isEmpty ? [] : .top)
+            .ignoresSafeArea(edges: .top)
             .background(Theme.ink)
             .overlay(alignment: .topTrailing) {
                 if width != .regular { Button(action: switchProfile) { ProfileMark(profile: app.profile, size: 36) }
@@ -86,7 +89,7 @@ struct HomeView: View {
             .padding(14)
             .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Press())
         .pageSides()
     }
 
@@ -113,7 +116,7 @@ struct HomeView: View {
                     }
                 }
                 for await (entry, titles, reason) in group where !Task.isCancelled {
-                    if let titles, !titles.isEmpty { loaded[entry.id] = titles }
+                    if let titles, !titles.isEmpty { withAnimation(.easeOut(duration: 0.3)) { loaded[entry.id] = titles } }
                     if let reason {
                         problem = reason
                         app.packages.add(log: "warn", "Home, \(entry.name): \(reason)")
@@ -134,12 +137,24 @@ private struct WideHero: View {
     @State private var index = 0
     private let turn = Timer.publish(every: 9, on: .main, in: .common).autoconnect()
     private var title: Title? { titles.indices.contains(index) ? titles[index] : titles.first }
+    /// Which title is showing. A tap goes to another one.
+    @ViewBuilder private var dots: some View {
+        if titles.count > 1 {
+            HStack(spacing: 2) {
+                ForEach(titles.indices, id: \.self) { i in
+                    Button { withAnimation(.easeInOut(duration: 0.6)) { index = i } } label: {
+                        Capsule().fill(i == index ? Theme.paper : Theme.paper.opacity(0.35)).frame(width: i == index ? 24 : 8, height: 8).frame(minWidth: 20, minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(Press()).accessibilityLabel(titles[i].name)
+                }
+            }
+        }
+    }
     var body: some View {
         if let title {
             NavigationLink(value: title) {
             Color.clear.frame(height: 480)
-                .background { Picture(address: title.background).id(title.id) }
-                .clipped()
+                .background { Color.clear.overlay { Picture(address: title.background).slowZoom().id(title.id).transition(.opacity) }.clipped().stretchy(480) }
                 .overlay { LinearGradient(colors: [Theme.ink.opacity(0.85), .clear], startPoint: .leading, endPoint: .trailing) }
                 .overlay { LinearGradient(stops: [.init(color: .clear, location: 0.5), .init(color: Theme.ink, location: 1)], startPoint: .top, endPoint: .bottom) }
                 .overlay(alignment: .bottomLeading) {
@@ -150,11 +165,13 @@ private struct WideHero: View {
                     }
                     .frame(maxWidth: 430, alignment: .leading)
                     .padding(.leading, 28)
+                    .id(title.id).transition(.opacity)
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .onReceive(turn) { _ in if !titles.isEmpty { withAnimation(.easeOut(duration: 0.5)) { index = (index + 1) % titles.count } } }
+            .buttonStyle(Press(depth: 0.99))
+            .overlay(alignment: .bottomTrailing) { dots.padding(.trailing, 28).padding(.bottom, 4) }
+            .onReceive(turn) { _ in if !titles.isEmpty { withAnimation(.easeInOut(duration: 0.9)) { index = (index + 1) % titles.count } } }
         }
     }
 }
@@ -165,8 +182,7 @@ private struct Hero: View {
         NavigationLink(value: title) {
             Color.clear
                 .frame(height: 380)
-                .background { Picture(address: title.background) }
-                .clipped()
+                .background { Color.clear.overlay { Picture(address: title.background).slowZoom() }.clipped().stretchy(380) }
                 .overlay { LinearGradient(stops: [.init(color: Theme.ink.opacity(0.5), location: 0), .init(color: .clear, location: 0.25), .init(color: Theme.ink, location: 1)], startPoint: .top, endPoint: .bottom) }
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -178,7 +194,7 @@ private struct Hero: View {
                     .frame(maxWidth: 560, alignment: .leading)
                 }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Press())
     }
 }
 
@@ -220,7 +236,7 @@ struct ContinueRow: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
                         ForEach(items) { item in
-                            Button { play(item.target) } label: { ContinueCard(item: item) }.buttonStyle(.plain)
+                            Button { play(item.target) } label: { ContinueCard(item: item) }.buttonStyle(Press()).edgeSettle()
                                 .contextMenu { Button("Remove from here", role: .destructive) { app.removeFromContinue(item) } }
                         }
                     }
@@ -242,9 +258,9 @@ struct ContinueCard: View {
             Color.clear
                 .frame(width: size.width, height: size.height)
                 .background { ZStack { Theme.panel; Picture(address: item.target.episode?.thumbnail ?? item.target.title.background) } }
-                .overlay { Image(systemName: "play.fill").font(.title).foregroundStyle(.white).shadow(radius: 6) }
+                .overlay { Image(systemName: "play.fill").font(.title3).foregroundStyle(.white).frame(width: 54, height: 54).background(.black.opacity(0.45), in: Circle()).overlay { Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 1) } }
                 .overlay(alignment: .bottom) { if item.fraction > 0 { Bar(value: item.fraction).padding(8) } }
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)).hairline(14)
             Text(item.target.title.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.paper).lineLimit(1)
             Text(item.target.episode != nil && item.position == 0 ? "Next: \(item.target.label)" : item.target.label).font(.caption).foregroundStyle(Theme.dim).lineLimit(1)
         }

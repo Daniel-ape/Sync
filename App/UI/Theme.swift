@@ -30,7 +30,7 @@ struct Picture: View {
     let address: String?
     var mode: ContentMode = .fill
     var body: some View {
-        AsyncImage(url: address.flatMap(Web.url), transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
+        AsyncImage(url: address.flatMap(Web.url), transaction: Transaction(animation: .easeOut(duration: 0.35))) { phase in
             if let image = phase.image { image.resizable().aspectRatio(contentMode: mode) } else { Color.clear }
         }
     }
@@ -61,7 +61,7 @@ struct Poster: View {
                     Image(systemName: "checkmark").font(.caption2.bold()).foregroundStyle(Theme.ink).padding(5).background(Theme.ready, in: Circle()).padding(6)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)).hairline(12)
             .contextMenu {
                 Button { app.toggleList(title) } label: { Label(app.library.isListed(title) ? "Remove from list" : "Add to list", systemImage: "bookmark") }
                 if title.kind == .movie {
@@ -127,13 +127,13 @@ struct PosterRow: View {
                 HStack {
                     Text(heading).font(Theme.display(22)).foregroundStyle(Theme.paper)
                     Spacer()
-                    if let shelf { NavigationLink("Show all", value: shelf).font(.subheadline.weight(.medium)).frame(minHeight: 36).contentShape(Rectangle()) }
+                    if let shelf { NavigationLink(value: shelf) { HStack(spacing: 4) { Text("Show all"); Image(systemName: "chevron.right").font(.caption.bold()) }.font(.subheadline.weight(.medium)).foregroundStyle(Theme.dim).frame(minHeight: 36).contentShape(Rectangle()) }.buttonStyle(Press()) }
                 }
                 .frame(minHeight: 36)
                 .pageSides()
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 10) {
-                        ForEach(titles) { t in NavigationLink(value: t) { Poster(title: t).frame(width: size) }.buttonStyle(.plain) }
+                    LazyHStack(spacing: 12) {
+                        ForEach(titles) { t in NavigationLink(value: t) { Poster(title: t).frame(width: size) }.buttonStyle(Press()).edgeSettle() }
                     }
                     .pageSides()
                 }
@@ -168,7 +168,7 @@ struct PosterGrid: View {
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: PosterSize.grid(app.preferences.posterSize, wide: width == .regular)), spacing: 14)], spacing: 14) {
             ForEach(titles) { t in
-                NavigationLink(value: t) { Poster(title: t) }.buttonStyle(.plain)
+                NavigationLink(value: t) { Poster(title: t) }.buttonStyle(Press())
                     .onAppear { if t.id == titles.last?.id { reachedEnd() } }
             }
         }
@@ -182,7 +182,7 @@ struct Bar: View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.white.opacity(0.25))
-                Capsule().fill(Theme.accent).frame(width: g.size.width * value)
+                Capsule().fill(Theme.accent).frame(width: g.size.width * value).animation(.easeOut(duration: 0.4), value: value)
             }
         }
         .frame(height: 3)
@@ -197,7 +197,9 @@ struct MainButton: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: 50)
             .foregroundStyle(Theme.paper)
             .liquidGlass(in: Capsule(), tint: filled ? Theme.accent : nil)
-            .opacity(configuration.isPressed ? 0.8 : 1)
+            .scaleEffect(configuration.isPressed ? 0.965 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.spring(response: 0.28, dampingFraction: 0.62), value: configuration.isPressed)
     }
 }
 
@@ -220,7 +222,7 @@ struct SearchBox: View {
         HStack(spacing: 12) {
             Image(systemName: "magnifyingglass").foregroundStyle(Theme.dim)
             TextField(LocalizedStringKey(prompt), text: $text).autocorrectionDisabled().textInputAutocapitalization(.never).foregroundStyle(Theme.paper)
-            if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.dim).frame(width: 32, height: 44) }.buttonStyle(.plain).accessibilityLabel("Clear") }
+            if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.dim).frame(width: 32, height: 44) }.buttonStyle(Press()).accessibilityLabel("Clear") }
         }
         .font(.title3)
         .padding(.horizontal, 20).frame(minHeight: 56)

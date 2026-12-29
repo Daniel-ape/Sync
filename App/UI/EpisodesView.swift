@@ -58,7 +58,7 @@ struct EpisodesView: View {
             .padding(.horizontal, 18).frame(minHeight: 48)
             .liquidGlass(in: Capsule(), tint: n == current ? Theme.accent : nil)
         }
-        .buttonStyle(.plain).accessibilityAddTraits(n == current ? .isSelected : [])
+        .buttonStyle(Press(depth: 0.98)).accessibilityAddTraits(n == current ? .isSelected : [])
     }
 
     private var list: some View {
@@ -68,7 +68,7 @@ struct EpisodesView: View {
                 Label(seen ? "Whole season watched" : "Mark season as watched", systemImage: seen ? "checkmark.circle.fill" : "checkmark.circle")
                     .font(.subheadline.weight(.medium)).foregroundStyle(seen ? Theme.accent : Theme.dim).frame(minHeight: 44)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Press(depth: 0.98))
             ForEach(full.episodes(in: current)) { row(Target(title: full, episode: $0), $0) }
         }
     }
@@ -95,7 +95,7 @@ struct EpisodesView: View {
             .opacity(e.isOut ? 1 : 0.6)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Press(depth: 0.98))
         .contextMenu {
             Button { play = PlayRequest(target: target, auto: !app.preferences.autoPlay) } label: { Label(app.preferences.autoPlay ? "Choose source" : "Play best source now", systemImage: "bolt") }
             Button { app.setWatched(target, !seen, full: full) } label: { Label(seen ? "Mark as unwatched" : "Mark as watched", systemImage: "checkmark.circle") }

@@ -61,9 +61,9 @@ struct ProfileScreen: View {
                                 }
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(Press())
                             Button { editing = p } label: { Image(systemName: "pencil").font(.headline).foregroundStyle(Theme.paper).frame(width: 46, height: 46).liquidGlass(in: Circle()) }
-                                .buttonStyle(.plain).accessibilityLabel("Edit \(p.name)")
+                                .buttonStyle(Press()).accessibilityLabel("Edit \(p.name)")
                         }
                     }
                     Button { editing = Profile(id: UUID().uuidString, name: "", color: app.profiles.count) } label: {
@@ -73,7 +73,7 @@ struct ProfileScreen: View {
                         }
                         .foregroundStyle(Theme.paper)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(Press())
                 }
                 .frame(maxWidth: 380, alignment: .leading)
                 .padding(.horizontal, width == .regular ? 48 : 24).padding(.vertical, 48)
@@ -136,6 +136,6 @@ private struct ProfileEditor: View {
             content().frame(width: 62, height: 62).clipShape(Circle())
                 .overlay { Circle().strokeBorder(on ? Theme.accent : Color.clear, lineWidth: 4) }
         }
-        .buttonStyle(.plain).accessibilityLabel(label).accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(Press()).accessibilityLabel(label).accessibilityAddTraits(on ? .isSelected : [])
     }
 }

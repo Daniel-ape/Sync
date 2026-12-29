@@ -66,7 +66,7 @@ struct ExploreView: View {
                         Label(old, systemImage: "clock.arrow.circlepath").font(.subheadline.weight(.medium)).lineLimit(1).padding(.horizontal, 14).frame(minHeight: 38)
                             .foregroundStyle(Theme.paper).background(Theme.panel, in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(Press())
                 }
                 Button("Clear") { app.preferences.searches = [] }.font(.subheadline.weight(.medium)).frame(minHeight: 38).padding(.horizontal, 6)
             }
@@ -91,7 +91,7 @@ struct ExploreView: View {
             .foregroundStyle(Theme.paper).padding(.horizontal, 16).frame(minHeight: 46)
             .liquidGlass(in: Capsule(), tint: on ? Theme.accent : nil)
         }
-        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(Press()).accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private var genres: some View {
@@ -110,7 +110,7 @@ struct ExploreView: View {
                 .foregroundStyle(genre == value ? Theme.ink : Theme.paper)
                 .background(genre == value ? Theme.paper : Theme.panel, in: Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Press())
         .accessibilityAddTraits(genre == value ? .isSelected : [])
     }
 

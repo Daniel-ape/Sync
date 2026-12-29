@@ -26,8 +26,7 @@ struct DetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Color.clear.frame(height: width == .regular ? 480 : 380)
-                    .background { Picture(address: title.background) }
-                    .clipped()
+                    .background { Color.clear.overlay { Picture(address: title.background).slowZoom() }.clipped().stretchy(width == .regular ? 480 : 380) }
                     .overlay { LinearGradient(stops: [.init(color: Theme.ink.opacity(0.4), location: 0), .init(color: .clear, location: 0.3), .init(color: Theme.ink, location: 1)], startPoint: .top, endPoint: .bottom) }
                     .overlay(alignment: .bottomLeading) {
                         VStack(alignment: .leading, spacing: 10) {
@@ -38,20 +37,20 @@ struct DetailView: View {
                                 Text("\(full.seasons.filter { $0 > 0 }.count) seasons · \(count.seen) of \(count.all) episodes watched").font(.footnote.weight(.medium)).foregroundStyle(Theme.dim)
                             }
                         }
-                        .padding(.horizontal, side)
+                        .padding(.horizontal, side).rise()
                     }
                 if width == .regular {
                     // Buttons to the left, everything to read to the right.
                     HStack(alignment: .top, spacing: 48) {
-                        VStack(alignment: .leading, spacing: 14) { actions; problem }.frame(width: 380)
-                        VStack(alignment: .leading, spacing: 18) { story; people }.frame(maxWidth: 620, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 14) { actions; problem }.frame(width: 380).rise(1)
+                        VStack(alignment: .leading, spacing: 18) { story; people }.frame(maxWidth: 620, alignment: .leading).rise(2)
                     }
                     .padding(.horizontal, side)
                 } else {
-                    VStack(alignment: .leading, spacing: 18) { actions; problem; story; people }.padding(.horizontal, side)
+                    VStack(alignment: .leading, spacing: 18) { actions; problem; story; people }.padding(.horizontal, side).rise(1)
                 }
-                clips
-                PosterRow(heading: "More like this", titles: similar)
+                clips.rise(3)
+                if !similar.isEmpty { PosterRow(heading: "More like this", titles: similar).rise() }
             }
             .padding(.bottom, 32)
         }
@@ -114,9 +113,9 @@ struct DetailView: View {
                                 Color.clear.frame(width: 224, height: 126)
                                     .background { ZStack { Theme.panel; Picture(address: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg") } }
                                     .overlay { Image(systemName: "play.fill").font(.title2).foregroundStyle(.white).shadow(radius: 6) }
-                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)).hairline(12)
                             }
-                            .buttonStyle(.plain).accessibilityLabel("Clip \(number + 1), opens on YouTube")
+                            .buttonStyle(Press()).accessibilityLabel("Clip \(number + 1), opens on YouTube")
                         }
                     }
                     .padding(.horizontal, side)
@@ -129,26 +128,28 @@ struct DetailView: View {
     private var actions: some View {
         VStack(spacing: 2) {
             HStack(spacing: 0) {
-                Button { begin(target) } label: { rowLabel(playLabel, "play.fill") }.buttonStyle(.plain).disabled(target == nil)
+                Button { begin(target) } label: { rowLabel(playLabel, "play.fill") }.buttonStyle(Press()).disabled(target == nil)
                 if let full, let episode = target?.episode {
                     step("backward.end.fill", "Previous episode", full.episode(before: episode), full)
                     step("forward.end.fill", "Next episode", full.episode(after: episode), full)
                     Button {
                         if let any = full.episodes.filter({ $0.season > 0 && $0.isOut }).randomElement() { begin(Target(title: full, episode: any)) }
                     } label: { Image(systemName: "shuffle").font(.headline).frame(width: 48, height: 54).contentShape(Rectangle()) }
-                        .buttonStyle(.plain).accessibilityLabel("Random episode")
+                        .buttonStyle(Press()).accessibilityLabel("Random episode")
                 }
             }
             .foregroundStyle(Theme.paper)
-            .background(Theme.accent, in: Capsule())
-            Button { app.toggleList(title) } label: {
+            .background(LinearGradient(colors: [Color(hex: 0xF0384C), Color(hex: 0xC81B30)], startPoint: .top, endPoint: .bottom), in: Capsule())
+            .overlay { Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1).allowsHitTesting(false) }
+            .padding(.bottom, 6)
+            Button { Haptic.tap(); withAnimation(.easeOut(duration: 0.2)) { app.toggleList(title) } } label: {
                 rowLabel(app.library.isListed(title) ? "In my list" : "Add to my list", app.library.isListed(title) ? "bookmark.fill" : "bookmark")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Press())
             if let full, full.kind == .series {
-                NavigationLink { EpisodesView(full: full) } label: { rowLabel("More episodes", "rectangle.stack.fill") }.buttonStyle(.plain)
+                NavigationLink { EpisodesView(full: full) } label: { rowLabel("More episodes", "rectangle.stack.fill") }.buttonStyle(Press())
             }
-            Button { info = true } label: { rowLabel("More information", "info.circle") }.buttonStyle(.plain)
+            Button { info = true } label: { rowLabel("More information", "info.circle") }.buttonStyle(Press())
             Menu {
                 if let target {
                     Button { play = PlayRequest(target: target, auto: !app.preferences.autoPlay) } label: { Label(app.preferences.autoPlay ? "Choose source" : "Play best source now", systemImage: "bolt") }
@@ -171,12 +172,12 @@ struct DetailView: View {
         Button { if let episode { begin(Target(title: full, episode: episode)) } } label: {
             Image(systemName: icon).font(.headline).opacity(episode == nil ? 0.35 : 1).frame(width: 48, height: 54).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).disabled(episode == nil).accessibilityLabel(label)
+        .buttonStyle(Press()).disabled(episode == nil).accessibilityLabel(label)
     }
 
     private func rowLabel(_ text: String, _ icon: String) -> some View {
         HStack(spacing: 14) {
-            Image(systemName: icon).font(.system(size: 18, weight: .semibold)).frame(width: 26)
+            Image(systemName: icon).font(.system(size: 18, weight: .semibold)).swapSymbol().frame(width: 26)
             Text(text).font(.title3.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
         }

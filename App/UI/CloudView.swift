@@ -37,7 +37,7 @@ struct CloudView: View {
                         LazyVStack(spacing: 10) {
                             ForEach(shown) { entry in
                                 NavigationLink { CloudFilesView(service: entry.service, item: entry.item) } label: { CloudRow(entry: entry, wide: width == .regular) }
-                                    .buttonStyle(.plain).disabled(!entry.item.ready)
+                                    .buttonStyle(Press(depth: 0.98)).disabled(!entry.item.ready)
                             }
                         }
                     }
@@ -136,7 +136,7 @@ private struct CloudFilesView: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).disabled(opening != nil).listRowBackground(Theme.ink)
+                    .buttonStyle(Press(depth: 0.98)).disabled(opening != nil).listRowBackground(Theme.ink)
                 }
             } else if error == nil { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
         }
