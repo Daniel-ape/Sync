@@ -222,9 +222,10 @@ private struct RatingsView: View {
                 Section {
                     SecureField("API key", text: $key)
                     Button(busy ? "Checking…" : "Connect") { connect() }.disabled(busy || key.isEmpty)
-                } footer: { Text(message.isEmpty ? "IMDb scores always show. For Rotten Tomatoes, Metacritic and Letterboxd too, create a free MDBList account, open Preferences, find API Access and copy the key here. It is stored only on this device." : message) }
+                } footer: { Text(message.isEmpty ? "IMDb scores and votes always show. For Rotten Tomatoes, Metacritic and Letterboxd too, create a free MDBList account, open Preferences, find API Access and copy the key here. It is stored only on this device." : message) }
                 Section { Link("Get a key from MDBList", destination: URL(string: "https://mdblist.com/preferences/")!) }
             }
+            Section { Text(IMDbData.credit).font(.footnote).foregroundStyle(Theme.dim) }
         }
         .scrollContentBackground(.hidden).background(Theme.ink).navigationTitle("Ratings")
     }
@@ -251,6 +252,7 @@ private struct AboutView: View {
             .listRowBackground(Color.clear)
             Section { Text("Sync contains no movies or series. You choose your own sources and are responsible for them being legal.") }
             Section { Text("Titles come from Cinemeta, and from Trakt and TMDB if you connect them. This product uses the TMDB API but is not endorsed or certified by TMDB. Subtitles come from OpenSubtitles.") }
+            Section { Text(IMDbData.credit) }
         }
         .font(.subheadline).foregroundStyle(Theme.paper)
         .navigationTitle("About Sync")

@@ -60,7 +60,7 @@ struct DetailView: View {
         .task {
             await load()
         }
-        .task(id: "\(full == nil) \(app.hasMDBList)") {
+        .task(id: "\(full == nil) \(app.hasMDBList) \(app.imdbRound)") {
             guard let full else { return }
             let new = await app.ratings(full)
             if !Task.isCancelled { withAnimation(.easeOut(duration: 0.25)) { ratings = new } }
@@ -101,17 +101,25 @@ struct DetailView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(shown) { r in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(r.value).font(.headline.monospacedDigit()).foregroundStyle(Theme.paper)
-                            Text(r.source).font(.caption).foregroundStyle(Theme.dim).fixedSize()
-                        }
-                        .padding(.horizontal, 14).padding(.vertical, 9)
-                        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous)).hairline(12)
-                        .accessibilityElement(children: .combine)
+                        if r.source == "IMDb", let page = URL(string: "https://www.imdb.com/title/\(title.id)/") {
+                            Link(destination: page) { score(r, star: true) }.accessibilityHint("Opens IMDb")
+                        } else { score(r, star: false) }
                     }
                 }
             }
         }
+    }
+    private func score(_ r: Rating, star: Bool) -> some View {
+        HStack(spacing: 10) {
+            if star { Image(systemName: "star.fill").font(.title3).foregroundStyle(Theme.accent) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(r.value).font((star ? Font.title3 : .headline).monospacedDigit().weight(.bold)).foregroundStyle(Theme.paper)
+                Text(r.source + (r.votes.map { " · \($0) votes" } ?? "")).font(.caption).foregroundStyle(Theme.dim).fixedSize()
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 9).frame(minHeight: 58)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous)).hairline(12)
+        .accessibilityElement(children: .combine)
     }
     @ViewBuilder private var story: some View {
         if let text = title.overview {

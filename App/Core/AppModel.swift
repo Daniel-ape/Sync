@@ -11,6 +11,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var trakt: TraktLogin?
     @Published private(set) var hasTMDB = Secrets.read("tmdb") != nil
     @Published private(set) var hasMDBList = Secrets.read("mdblist") != nil
+    private let imdb = IMDbStore()
+    /// Goes up when new scores from IMDb have arrived.
+    @Published private(set) var imdbRound = 0
     private var scores: [String: (all: [Rating], read: Date)] = [:]
     @Published var preferences = Preferences() { didSet { store(preferences, "preferences" + suffix) } }
     @Published private(set) var profiles = [Profile.first]
@@ -278,10 +281,21 @@ final class AppModel: ObservableObject {
         hasMDBList = clean != nil
     }
 
+    func updateIMDb() async {
+        do {
+            if try await imdb.update() { scores = [:]; imdbRound += 1 }
+        } catch { packages.add(log: "warn", "IMDb: \(error.localizedDescription)") }
+    }
+
     /// Scores from MDBList when connected, and from TMDB and Trakt themselves. IMDb always comes with the title.
     func ratings(_ title: Title) async -> [Rating] {
         if let ready = scores[title.id], Date().timeIntervalSince(ready.read) < 6 * 3600 { return ready.all }
-        let imdb = Rating("imdb", title.rating.flatMap(Double.init))
+        var first = Rating("imdb", title.rating.flatMap(Double.init))
+        // IMDb's own file is the freshest, and it knows the votes.
+        if let own = await imdb.find(title.id) {
+            first = Rating("imdb", own.rating)
+            first?.votes = IMDbData.short(own.votes)
+        }
         var all: [Rating] = []
         var complete = true
         if let key = Secrets.read("mdblist") {
@@ -292,7 +306,7 @@ final class AppModel: ObservableObject {
         }
         if !all.contains(where: { $0.source == "TMDB" }), let id = title.tmdb, let client = tmdb, let r = Rating("tmdb", try? await client.score(id, title.kind)) { all.append(r) }
         if !all.contains(where: { $0.source == "Trakt" }), let login = trakt, login.isConnected, let r = Rating("trakt", try? await Trakt(login: login).score(title.id, title.kind)) { all.append(r) }
-        all = Rating.sorted([imdb].compactMap { $0 } + all)
+        all = Rating.sorted([first].compactMap { $0 } + all)
         if complete, !Task.isCancelled { scores[title.id] = (all, Date()) }
         return all
     }

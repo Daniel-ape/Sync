@@ -42,6 +42,8 @@ enum Similar {
 struct Rating: Identifiable, Equatable {
     var source: String
     var value: String
+    /// How many have voted, already shortened.
+    var votes: String?
     var id: String { source }
 
     /// Best known first.

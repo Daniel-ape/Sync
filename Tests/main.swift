@@ -297,6 +297,12 @@ check("ratings bad key", await fails { try await MDBList(key: "bad", http: mdb.h
 let bigFile = Release("Some.Film.2024.2160p.UHD.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.7.1.Atmos-GROUP.mkv"), small = Release("Some.Film.2024.1080p.WEB-DL.mkv")
 check("file details", bigFile.more == ["7.1"] && bigFile.group == "GROUP" && small.group == nil && Release("Spider-Man").group == nil)
 check("languages", Release.languages("The.French.Dispatch.2021.SWEDISH.1080p 🇫🇮") == ["Finnish", "Swedish"] && Release.languages("The French Dispatch 2021 1080p").isEmpty)
+let table = IMDbData.pack(Data("tconst\taverageRating\tnumVotes\ntt0000001\t5.7\t2100\ntt10000000\t10.0\t1300000\ntt0063350\t7.8\t145200\r\ntt0000009\t5.0\t3\ntt9999999\t8\t30".utf8))
+let oldFilm = IMDbData.find("tt0063350", in: table), newFilm = IMDbData.find("tt10000000", in: table)
+check("imdb file", table.count == 36 && oldFilm?.rating == 7.8 && oldFilm?.votes == 145_200 && newFilm?.rating == 10 && IMDbData.find("tt9999999", in: table)?.rating == 8 && IMDbData.find("tt0000001", in: table)?.votes == 2100)
+check("imdb missing", IMDbData.find("tt0000009", in: table) == nil && IMDbData.find("kitsu:1", in: table) == nil && IMDbData.find("tt1", in: Data()) == nil)
+check("votes", [940, 145_200, 999_600, 1_300_000].map(IMDbData.short) == ["940", "145K", "1.0M", "1.3M"])
+check("gzip header", IMDbData.gzipStart(Data([0x1f, 0x8b, 8, 8, 0, 0, 0, 0, 0, 0, 97, 0] + [UInt8](repeating: 1, count: 20))) == 12 && IMDbData.gzipStart(Data("tconst".utf8)) == nil)
 
 print("\(ok) klarade, \(bad) fel")
 exit(bad == 0 ? 0 : 1)

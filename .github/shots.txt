@@ -1,1 +1,1 @@
-player
+detail1 detail2 series

@@ -26,7 +26,7 @@ jobs:
             || { grep -E "error:|fatal" sim.log | sort -u | head -40; tail -20 sim.log; exit 1; }
           app=$(ls -d sim/Build/Products/Debug-iphonesimulator/Spola.app)
           python3 .github/test/serve.py > /dev/null 2>&1 &
-          for d in "ipad $pad"; do
+          for d in "ipad $pad" "iphone $phone"; do
             set -- $d
             [ -n "${2:-}" ] || continue
             xcrun simctl boot "$2"; xcrun simctl bootstatus "$2" -b > /dev/null
