@@ -1,0 +1,19 @@
+name: IMDb data
+on:
+  push:
+    paths: ['.github/workflows/imdb.yml', '.github/test/imdb/**', 'App/Core/IMDb*.swift']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy: { fail-fast: false, matrix: { os: [macos-15-intel, macos-latest] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -sIL https://datasets.imdbws.com/title.ratings.tsv.gz
+          cd App/Core
+          swiftc -O -swift-version 5 HTTP.swift Titles.swift Ranking.swift Debrid.swift Cloud.swift Addons.swift Library.swift Trakt.swift Models.swift Home.swift Extras.swift IMDbData.swift IMDbStore.swift ../../.github/test/imdb/main.swift -o /tmp/imdb
+          /tmp/imdb

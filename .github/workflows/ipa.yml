@@ -1,7 +1,7 @@
 name: Bygg IPA
 on:
   push:
-    paths-ignore: ['.github/workflows/shots.yml', '.github/shots.txt']
+    paths-ignore: ['.github/workflows/shots.yml', '.github/shots.txt', '.github/test/**', '.github/workflows/imdb.yml']
   workflow_dispatch:
 permissions:
   contents: read
