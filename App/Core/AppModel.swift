@@ -19,6 +19,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var profiles = [Profile.first]
     @Published private(set) var profile = Profile.first
     @Published var notice: String?
+    /// Profiles with a PIN. The codes are in the Keychain and never part of a backup.
+    @Published private(set) var locked: Set<String> = []
 
     private let folder: URL
     /// The first profile keeps the plain names, the others get their own files and keys.
@@ -35,6 +37,9 @@ final class AppModel: ObservableObject {
         if let saved: [Addon] = restore("addons") { addons = saved }
         services = Service.allCases.filter { Secrets.read("debrid." + $0.rawValue) != nil }
         if let saved: [Profile] = restore("profiles"), !saved.isEmpty { profiles = saved }
+        // The Keychain outlives a deleted app. A new installation must not start with an old code.
+        if UserDefaults.standard.string(forKey: "profile") == nil { Secrets.write("pin." + Profile.first.id, nil) }
+        locked = Set(profiles.map(\.id).filter { Secrets.read("pin." + $0) != nil })
         select(profiles.first { $0.id == UserDefaults.standard.string(forKey: "profile") } ?? profiles[0])
     }
 
@@ -48,6 +53,33 @@ final class AppModel: ObservableObject {
         library = (try? Data(contentsOf: libraryFile)).flatMap { try? JSONDecoder().decode(Library.self, from: $0) } ?? Library()
         preferences = restore("preferences" + suffix) ?? Preferences()
         trakt = Secrets.read("trakt" + suffix).flatMap { try? JSONDecoder().decode(TraktLogin.self, from: Data($0.utf8)) }
+    }
+
+    func isLocked(_ p: Profile) -> Bool { locked.contains(p.id) }
+
+    func setPin(_ code: String?, for p: Profile) {
+        Secrets.write("pin." + p.id, code)
+        if code == nil { locked.remove(p.id) } else { locked.insert(p.id) }
+        UserDefaults.standard.removeObject(forKey: "pinMisses")
+        UserDefaults.standard.removeObject(forKey: "pinWait")
+    }
+
+    /// Set after five wrong codes. Kept on disk, so that restarting the app does not help.
+    var pinWait: Date? {
+        let end = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: "pinWait"))
+        return end > Date() ? end : nil
+    }
+
+    func tryPin(_ code: String, for p: Profile) -> Bool {
+        guard pinWait == nil else { return false }
+        if Secrets.read("pin." + p.id) == code {
+            UserDefaults.standard.removeObject(forKey: "pinMisses")
+            return true
+        }
+        let misses = UserDefaults.standard.integer(forKey: "pinMisses") + 1
+        UserDefaults.standard.set(misses, forKey: "pinMisses")
+        if misses % 5 == 0 { UserDefaults.standard.set(Date().addingTimeInterval(misses >= 10 ? 300 : 30).timeIntervalSince1970, forKey: "pinWait") }
+        return false
     }
 
     func save(_ edited: Profile) {
@@ -65,6 +97,8 @@ final class AppModel: ObservableObject {
         try? FileManager.default.removeItem(at: folder.appendingPathComponent("library.\(old.id).json"))
         UserDefaults.standard.removeObject(forKey: "preferences." + old.id)
         Secrets.write("trakt." + old.id, nil)
+        Secrets.write("pin." + old.id, nil)
+        locked.remove(old.id)
     }
 
     private func store<T: Encodable>(_ value: T, _ key: String) { UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: key) }
@@ -147,6 +181,7 @@ final class AppModel: ObservableObject {
         }
         profiles = backup.people.map(\.profile)
         store(profiles, "profiles")
+        locked = Set(profiles.map(\.id).filter { Secrets.read("pin." + $0) != nil })
         select(first.profile)
         addons = backup.addons
         store(addons, "addons")
@@ -160,9 +195,23 @@ final class AppModel: ObservableObject {
         return "\(backup.people.count) profiles restored" + (missing > 0 ? ". \(missing) packages could not be downloaded, see the log." : ".")
     }
 
+    /// Plays from the first second next time.
+    func rewind(_ target: Target) {
+        library.rewind(target)
+        saveLibrary()
+    }
+
+    /// Starts a series over. What has been seen stays seen.
+    func watchAgain(_ full: Title) -> Target? {
+        let first = library.watchAgain(full)
+        saveLibrary()
+        return first
+    }
+
     func clearHistory() {
         library.watched = []
         library.progress = [:]
+        library.again = nil
         saveLibrary()
     }
 

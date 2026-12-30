@@ -25,7 +25,6 @@ struct SpolaApp: App {
                 .environmentObject(app.packages)
                 .environmentObject(dock)
                 .preferredColorScheme(.dark)
-                .tint(Theme.accent)
         }
     }
 }
@@ -37,19 +36,48 @@ struct RootView: View {
     @State private var visited: Set<Page> = []
     @Environment(\.horizontalSizeClass) private var width
     @State private var choosing: Bool?
+    /// The profile the tabs were opened for. New colours draw them anew without leaving the page.
+    @State private var opened: String?
+    @State private var left: Date?
+    @Environment(\.scenePhase) private var phase
     @State private var starting = UserDefaults.standard.string(forKey: "demo") == nil
     /// Set by the build script to open a certain screen for a picture.
-    private let demo = UserDefaults.standard.string(forKey: "demo")
+    private let demo = UserDefaults.standard.string(forKey: "demo").flatMap { $0 == "switch" ? nil : $0 }
 
     var body: some View {
+        let _ = Theme.use(demo.flatMap { _ in UserDefaults.standard.string(forKey: "theme") } ?? app.preferences.theme)
         Group {
-            if let demo { DemoView(screen: demo) } else if choosing ?? (app.profiles.count > 1) { ProfileScreen { choosing = false } }
-            else { tabs.id(app.profile.id).onAppear { tab = Page(rawValue: app.preferences.startPage) ?? .home; visited = [tab] } }
+            if let demo { DemoView(screen: demo) } else if choosing ?? (app.profiles.count > 1 || app.isLocked(app.profile)) { ProfileScreen { opened = nil; choosing = false } }
+            else {
+                tabs.id("\(app.profile.id) \(app.preferences.theme)").onAppear {
+                    if opened != "\(app.profile.id)" { tab = Page(rawValue: app.preferences.startPage) ?? .home }
+                    opened = "\(app.profile.id)"
+                    visited = [tab]
+                }
+            }
         }
+        .tint(Theme.control)
         .overlay { if starting { StartAnimation { withAnimation(.easeOut(duration: 0.35)) { starting = false } }.transition(.opacity) } }
         .onAppear { Orientation.rest(app.preferences.rotation) }
+        .onChange(of: phase) { new in
+            if new == .background { left = Date() }
+            if new == .active {
+                if let left, Date().timeIntervalSince(left) > 300, app.isLocked(app.profile) { choosing = true }
+                left = nil
+            }
+        }
         .onChange(of: app.preferences.rotation) { Orientation.rest($0) }
         .task {
+            if UserDefaults.standard.string(forKey: "demo") == "switch" {
+                // The build script checks that new colours leave you on the same page.
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                tab = .settings
+                SettingsPage.back = .theme
+                app.preferences.theme = "hulu"
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                SettingsPage.back = .theme
+                app.preferences.theme = "paramount"
+            }
             // Version 2.0 to 2.2 could set episode alerts. The calendar is gone, so they must not go off.
             UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
             try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -261,6 +289,8 @@ private struct DemoView: View {
         case "cloud": CloudView().overlay(alignment: .top) { Dock(tab: .constant(.cloud)) {} }
         case "toplist": NavigationStack { ShelfView(shelf: .catalog("Top rated popular series", .series, .rated)) }
         case "settings": SettingsView()
+        case "pin": PinView(profile: Profile(id: "demo", name: "Daniel", color: 0, avatar: "fox"), purpose: .open) { _ in }
+        case "themes": NavigationStack { SettingsPage.theme.page.scrollContentBackground(.hidden).background(Theme.ink) }
         case "packages": NavigationStack { PackagesView() }
         case "rows":
             List {

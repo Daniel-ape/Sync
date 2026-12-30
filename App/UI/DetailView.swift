@@ -12,6 +12,7 @@ struct DetailView: View {
     @State private var wholeText = false
     @State private var info = false
     @State private var forgetting = false
+    @State private var restarting = false
     @State private var similar: [Title] = []
     @State private var ratings: [Rating] = []
     @Environment(\.horizontalSizeClass) private var width
@@ -36,7 +37,7 @@ struct DetailView: View {
                             FactLine(title: title, star: false)
                             if let full, full.kind == .series {
                                 let count = app.library.seen(nil, of: full)
-                                Text("\(full.seasons.filter { $0 > 0 }.count) seasons · \(count.seen) of \(count.all) episodes watched").font(.footnote.weight(.medium)).foregroundStyle(Theme.dim)
+                                Text("\(full.seasons.filter { $0 > 0 }.count) seasons · " + (app.library.again?[full.id].map { "Watching again, \($0.count) of \(count.all) episodes" } ?? "\(count.seen) of \(count.all) episodes watched")).font(.footnote.weight(.medium)).foregroundStyle(Theme.dim)
                             }
                         }
                         .padding(.horizontal, side).rise()
@@ -74,6 +75,9 @@ struct DetailView: View {
         .confirmationDialog("Forget everything you've watched of \(title.name)?", isPresented: $forgetting, titleVisibility: .visible) {
             Button("Forget position and history", role: .destructive) { app.forget(title) }
         } message: { Text("Only affects this app. Trakt is not changed.") }
+        .confirmationDialog("Watch \(title.name) again from the first episode?", isPresented: $restarting, titleVisibility: .visible) {
+            Button("Start from the first episode") { if let full { begin(app.watchAgain(full)) } }
+        } message: { Text("Everything you've watched stays marked. Only the place where you continue moves.") }
         .fullScreenCover(item: $play) { SourcesView(target: $0.target, auto: $0.auto) }
     }
 
@@ -169,7 +173,7 @@ struct DetailView: View {
     private var actions: some View {
         VStack(spacing: 2) {
             HStack(spacing: 0) {
-                Button { begin(target) } label: { rowLabel(playLabel, "play.fill") }.buttonStyle(Press()).disabled(target == nil)
+                Button { begin(target) } label: { rowLabel(playLabel, "play.fill", Theme.on) }.buttonStyle(Press()).disabled(target == nil)
                 if let full, let episode = target?.episode {
                     step("backward.end.fill", "Previous episode", full.episode(before: episode), full)
                     step("forward.end.fill", "Next episode", full.episode(after: episode), full)
@@ -179,10 +183,16 @@ struct DetailView: View {
                         .buttonStyle(Press()).accessibilityLabel("Random episode")
                 }
             }
-            .foregroundStyle(Theme.paper)
-            .background(LinearGradient(colors: [Color(hex: 0xF0384C), Color(hex: 0xC81B30)], startPoint: .top, endPoint: .bottom), in: Capsule())
+            .foregroundStyle(Theme.on)
+            .background(LinearGradient(colors: [Theme.fill, Theme.fillEnd], startPoint: .top, endPoint: .bottom), in: Capsule())
             .overlay { Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1).allowsHitTesting(false) }
             .padding(.bottom, 6)
+            if let target, app.library.resumePoint(target) != nil {
+                Button { app.rewind(target); begin(target) } label: { rowLabel(target.episode.map { "Play \($0.code) from the beginning" } ?? "Play from the beginning", "arrow.counterclockwise") }.buttonStyle(Press())
+            }
+            if let full, full.kind == .series, app.library.seen(nil, of: full).seen > 0 {
+                Button { restarting = true } label: { rowLabel("Watch series again", "repeat") }.buttonStyle(Press())
+            }
             Button { Haptic.tap(); withAnimation(.easeOut(duration: 0.2)) { app.toggleList(title) } } label: {
                 rowLabel(app.library.isListed(title) ? "In my list" : "Add to my list", app.library.isListed(title) ? "bookmark.fill" : "bookmark")
             }
@@ -216,13 +226,13 @@ struct DetailView: View {
         .buttonStyle(Press()).disabled(episode == nil).accessibilityLabel(label)
     }
 
-    private func rowLabel(_ text: String, _ icon: String) -> some View {
+    private func rowLabel(_ text: String, _ icon: String, _ color: Color = Theme.paper) -> some View {
         HStack(spacing: 14) {
             Image(systemName: icon).font(.system(size: 18, weight: .semibold)).swapSymbol().frame(width: 26)
             Text(text).font(.title3.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
         }
-        .foregroundStyle(Theme.paper)
+        .foregroundStyle(color)
         .padding(.horizontal, 18)
         .frame(maxWidth: .infinity, minHeight: 54)
         .contentShape(Rectangle())
@@ -247,14 +257,16 @@ private struct InfoSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                if let text = title.overview { Text(text) }
+                if let text = title.overview { Text(text).listRowBackground(Theme.panel) }
                 ForEach(facts, id: \.0) { fact in
                     VStack(alignment: .leading, spacing: 3) {
                         Text(fact.0).font(.caption).foregroundStyle(Theme.dim)
                         Text(fact.1).textSelection(.enabled)
                     }
+                    .listRowBackground(Theme.panel)
                 }
             }
+            .scrollContentBackground(.hidden).background(Theme.ink)
             .navigationTitle(title.name).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }

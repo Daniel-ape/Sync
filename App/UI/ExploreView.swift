@@ -90,8 +90,8 @@ struct ExploreView: View {
                 if on { Image(systemName: "checkmark").font(.footnote.bold()) }
                 Text(label).font(.subheadline.weight(.semibold)).fixedSize()
             }
-            .foregroundStyle(Theme.paper).padding(.horizontal, 16).frame(minHeight: 46)
-            .liquidGlass(in: Capsule(), tint: on ? Theme.accent : nil)
+            .foregroundStyle(on ? Theme.on : Theme.paper).padding(.horizontal, 16).frame(minHeight: 46)
+            .liquidGlass(in: Capsule(), tint: on ? Theme.fill : nil)
         }
         .buttonStyle(Press()).accessibilityAddTraits(on ? .isSelected : [])
     }

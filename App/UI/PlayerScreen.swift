@@ -417,7 +417,7 @@ private struct VLCPlayerScreen: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 24).allowsHitTesting(false)
             }
             if nearEnd, !locked {
-                Button { leave(.next) } label: { Label("Next episode", systemImage: "forward.end.fill").font(.headline).padding(.horizontal, 18).frame(minHeight: 48).liquidGlass(in: Capsule(), tint: Theme.accent) }
+                Button { leave(.next) } label: { Label("Next episode", systemImage: "forward.end.fill").font(.headline).padding(.horizontal, 18).frame(minHeight: 48).foregroundStyle(Theme.on).liquidGlass(in: Capsule(), tint: Theme.fill) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(.trailing, 24).padding(.bottom, controls ? 160 : 28)
             }
@@ -563,9 +563,9 @@ private struct VLCPlayerScreen: View {
                         control("backward.end.fill", "Previous episode", previous != nil) { leave(.previous) }
                         control("gobackward.\(app.preferences.skip)", "Back \(app.preferences.skip) seconds") { model.seek(model.time - skip); showControls() }
                         Button { model.toggle(); showControls() } label: {
-                            Image(systemName: model.wantsPlay ? "pause.fill" : "play.fill").font(.title2.weight(.bold)).swapSymbol()
+                            Image(systemName: model.wantsPlay ? "pause.fill" : "play.fill").font(.title2.weight(.bold)).foregroundStyle(Theme.on).swapSymbol()
                                 .frame(maxWidth: .infinity, minHeight: 58)
-                                .background { RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.accent).frame(maxWidth: 220) }
+                                .background { RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.fill).frame(maxWidth: 220) }
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(Press(depth: 0.88)).accessibilityLabel(model.wantsPlay ? "Pause" : "Play")
@@ -663,30 +663,30 @@ private struct TrackSheet: View {
                 case .audio:
                     if model.audio.isEmpty { Text("The audio tracks are not loaded yet. Wait until playback starts and open this again.").foregroundStyle(Theme.dim) }
                     if model.audio.count == 1 { Text("This file has only one language.").foregroundStyle(Theme.dim) }
-                    Section { ForEach(model.audio) { t in row(t.name, model.audioID == t.id) { model.pickAudio(t.id) } } }
+                    Rows { ForEach(model.audio) { t in row(t.name, model.audioID == t.id) { model.pickAudio(t.id) } } }
                 case .settings:
-                    Section("Speed") {
+                    Rows("Speed") {
                         ForEach(PlaybackSpeed.all, id: \.self) { s in row(PlaybackSpeed.label(s), speed == s) { speed = s } }
                     }
-                    Section {
+                    Rows {
                         row("Off", model.sleepAt == nil && !model.sleepAtEnd) { sleep(nil, false) }
                         ForEach([15, 30, 45, 60], id: \.self) { m in row("In \(m) minutes", false) { sleep(m, false) } }
                         row("When this ends", model.sleepAtEnd) { sleep(nil, true) }
                     } header: { Text("Sleep timer") } footer: { if let at = model.sleepAt { Text("Pauses at \(at.formatted(date: .omitted, time: .shortened)).") } }
                 case .subtitles:
-                    Section("In the file") {
+                    Rows("In the file") {
                         row("Off", model.subtitleID < 0) { model.pickSubtitle(-1) }
                         ForEach(model.subtitles) { t in row(t.name, model.subtitleID == t.id) { model.pickSubtitle(t.id) } }
                     }
-                    Section {
+                    Rows {
                         ForEach(SubtitlePlace.all, id: \.lift) { p in
                             row(p.name, model.lift == p.lift) { app.preferences.subtitleLift = p.lift; dismiss() }
                         }
                     } header: { Text("Position") } footer: { Text("The film loads again for a moment and continues where you were.") }
-                    Section("Sync") {
+                    Rows("Sync") {
                         Stepper(String(format: "Delay %+.1f s", shift), onIncrement: { change(0.5) }, onDecrement: { change(-0.5) })
                     }
-                    Section("Download") {
+                    Rows("Download") {
                         if let error { Text(error).foregroundStyle(Theme.accent) }
                         if found.isEmpty { Text("None found").foregroundStyle(Theme.dim) }
                         ForEach(found.prefix(80)) { s in

@@ -54,9 +54,9 @@ struct EpisodesView: View {
                 if width == .regular { Spacer(minLength: 0) }
                 Text("\(count.seen)/\(count.all)").font(.subheadline.monospacedDigit()).opacity(0.75)
             }
-            .foregroundStyle(Theme.paper)
+            .foregroundStyle(n == current ? Theme.on : Theme.paper)
             .padding(.horizontal, 18).frame(minHeight: 48)
-            .liquidGlass(in: Capsule(), tint: n == current ? Theme.accent : nil)
+            .liquidGlass(in: Capsule(), tint: n == current ? Theme.fill : nil)
         }
         .buttonStyle(Press(depth: 0.98)).accessibilityAddTraits(n == current ? .isSelected : [])
     }
@@ -98,6 +98,7 @@ struct EpisodesView: View {
         .buttonStyle(Press(depth: 0.98))
         .contextMenu {
             Button { play = PlayRequest(target: target, auto: !app.preferences.autoPlay) } label: { Label(app.preferences.autoPlay ? "Choose source" : "Play best source now", systemImage: "bolt") }
+            if progress > 0 { Button { app.rewind(target); play = PlayRequest(target: target, auto: app.preferences.autoPlay) } label: { Label("Play from the beginning", systemImage: "arrow.counterclockwise") } }
             Button { app.setWatched(target, !seen, full: full) } label: { Label(seen ? "Mark as unwatched" : "Mark as watched", systemImage: "checkmark.circle") }
         }
     }

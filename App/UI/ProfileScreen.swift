@@ -3,10 +3,11 @@ import SwiftUI
 struct ProfileMark: View {
     static let colors: [UInt32] = [0xE3263A, 0xFFFFFF, 0x7A1420, 0x8C8C8C, 0x3A3A3A, 0xD0D0D0]
     /// The light ones carry black letters.
-    static func ink(_ color: Int) -> Color { color % 2 == 1 ? Theme.ink : Theme.paper }
+    static func ink(_ color: Int) -> Color { color % 2 == 1 ? .black : Theme.paper }
     let profile: Profile
     let size: CGFloat
-    var body: some View {
+    var body: some View { picture.grayscale(Theme.palette.gray ? 1 : 0) }
+    @ViewBuilder private var picture: some View {
         if let avatar = profile.avatar, Self.avatars.contains(where: { $0.id == avatar }) {
             Image("avatar-" + avatar).resizable().aspectRatio(contentMode: .fill).frame(width: size, height: size).clipShape(Circle())
         } else { letter }
@@ -27,6 +28,10 @@ struct ProfileScreen: View {
     @Environment(\.horizontalSizeClass) private var width
     @State private var editing: Profile?
     @State private var backdrop: Title?
+    @State private var asking: Ask?
+    /// What was asked for, once the code has been right.
+    @State private var passed: Ask?
+    private struct Ask: Identifiable { var profile: Profile; var edit: Bool; var id: String { profile.id + "\(edit)" } }
     let done: () -> Void
 
     var body: some View {
@@ -49,7 +54,7 @@ struct ProfileScreen: View {
                     }
                     ForEach(app.profiles) { p in
                         HStack(spacing: 12) {
-                            Button { app.select(p); done() } label: {
+                            Button { if app.isLocked(p) { asking = Ask(profile: p, edit: false) } else { app.select(p); done() } } label: {
                                 HStack(spacing: 18) {
                                     ProfileMark(profile: p, size: 84).clipShape(Circle())
                                         .overlay { Circle().strokeBorder(Theme.paper.opacity(p.id == app.profile.id ? 1 : 0), lineWidth: 3) }
@@ -58,11 +63,12 @@ struct ProfileScreen: View {
                                         if p.id == app.profile.id { Text("Watching now").font(.subheadline).foregroundStyle(Theme.dim) }
                                     }
                                     Spacer(minLength: 0)
+                                    if app.isLocked(p) { Image(systemName: "lock.fill").font(.subheadline).foregroundStyle(Theme.dim).accessibilityLabel("Has a PIN") }
                                 }
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(Press())
-                            Button { editing = p } label: { Image(systemName: "pencil").font(.headline).foregroundStyle(Theme.paper).frame(width: 46, height: 46).liquidGlass(in: Circle()) }
+                            Button { if app.isLocked(p) { asking = Ask(profile: p, edit: true) } else { editing = p } } label: { Image(systemName: "pencil").font(.headline).foregroundStyle(Theme.paper).frame(width: 46, height: 46).liquidGlass(in: Circle()) }
                                 .buttonStyle(Press()).accessibilityLabel("Edit \(p.name)")
                         }
                     }
@@ -85,6 +91,12 @@ struct ProfileScreen: View {
             backdrop = (try? await app.catalog.list(.movie, .popular))?.prefix(20).filter { $0.background != nil }.randomElement()
         }
         .sheet(item: $editing) { ProfileEditor(profile: $0) }
+        // The next step waits until the keys are gone. Two pages can't open and close at once.
+        .fullScreenCover(item: $asking, onDismiss: {
+            guard let ask = passed else { return }
+            passed = nil
+            if ask.edit { editing = ask.profile } else { app.select(ask.profile); done() }
+        }) { ask in PinView(profile: ask.profile, purpose: .open) { ok in passed = ok ? ask : nil; asking = nil } }
     }
 }
 
@@ -92,14 +104,15 @@ private struct ProfileEditor: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
     @State var profile: Profile
+    @State private var choosing = false
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     HStack { Spacer(); ProfileMark(profile: profile, size: 120); Spacer() }.listRowBackground(Color.clear)
                 }
-                Section("Name") { TextField("Name", text: $profile.name) }
-                Section("Picture") {
+                Rows("Name") { TextField("Name", text: $profile.name) }
+                Rows("Picture") {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 12)], spacing: 12) {
                         ForEach(ProfileMark.avatars, id: \.id) { a in
                             pick(on: profile.avatar == a.id, label: a.name) { profile.avatar = a.id } content: {
@@ -109,7 +122,7 @@ private struct ProfileEditor: View {
                     }
                     .padding(.vertical, 8)
                 }
-                Section("Or your initial") {
+                Rows("Or your initial") {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 12)], spacing: 12) {
                         ForEach(ProfileMark.colors.indices, id: \.self) { i in
                             pick(on: profile.avatar == nil && profile.color % ProfileMark.colors.count == i, label: "Color \(i + 1)") { profile.avatar = nil; profile.color = i } content: {
@@ -119,10 +132,18 @@ private struct ProfileEditor: View {
                     }
                     .padding(.vertical, 8)
                 }
+                if app.profiles.contains(where: { $0.id == profile.id }) {
+                    Rows {
+                        Button(app.isLocked(profile) ? "Change PIN" : "Set a PIN") { choosing = true }
+                        if app.isLocked(profile) { Button("Remove PIN", role: .destructive) { app.setPin(nil, for: profile) } }
+                    } footer: { Text("Asked for when someone opens or edits this profile, and after five minutes away from the app.") }
+                }
                 if profile.id != Profile.first.id && app.profiles.contains(where: { $0.id == profile.id }) {
-                    Button("Delete profile with its list and history", role: .destructive) { app.remove(profile); dismiss() }
+                    Button("Delete profile with its list and history", role: .destructive) { app.remove(profile); dismiss() }.listRowBackground(Theme.panel)
                 }
             }
+            .scrollContentBackground(.hidden).background(Theme.ink)
+            .fullScreenCover(isPresented: $choosing) { PinView(profile: profile, purpose: .choose) { _ in choosing = false } }
             .navigationTitle("Profile")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

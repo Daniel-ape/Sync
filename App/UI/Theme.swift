@@ -1,23 +1,55 @@
 import SwiftUI
 
 enum Theme {
-    static let ink = Color(hex: 0x000000)
-    static let panel = Color(hex: 0x161616)
-    static let line = Color(hex: 0x2B2B2B)
+    /// Set by RootView before anything under it is drawn. The whole app is drawn anew when it changes.
+    private(set) static var palette = Palette.all[0]
+    static func use(_ id: String) { if palette.id != id { palette = Palette.named(id) } }
+
+    static var ink: Color { Color(hex: palette.ink) }
+    static var panel: Color { Color(hex: palette.panel) }
+    static var raised: Color { Color(hex: palette.raised) }
+    static var line: Color { Color(hex: palette.line) }
+    static var dim: Color { Color(hex: palette.dim) }
+    static var accent: Color { Color(hex: palette.accent) }
+    static var fill: Color { Color(hex: palette.fill) }
+    static var fillEnd: Color { Color(hex: palette.fillEnd) }
+    static var on: Color { Color(hex: palette.on) }
+    static var box: Color { Color(hex: palette.box) }
+    static var control: Color { Color(hex: palette.control) }
     static let paper = Color(hex: 0xFFFFFF)
-    static let dim = Color(hex: 0xA6A6A6)
-    static let accent = Color(hex: 0xE3263A)
     static let gold = Color(hex: 0xFFFFFF)
     static let ready = Color(hex: 0xFFFFFF)
 
     static func display(_ size: CGFloat) -> Font { .system(size: size, weight: .heavy).width(.condensed) }
 
-    /// Colour of the quality: 4K yellow, 1080p and 720p red, cinema copies blue, the rest grey.
+    /// Colour of the quality: 4K yellow, 1080p and 720p the theme's own, cinema copies blue, the rest grey. The grey theme uses white, dark and grey.
     static func quality(_ r: Release) -> Color {
-        if r.cam { return Color(hex: 0x1F6BE0) }
-        if r.height >= 2160 { return Color(hex: 0xFFC83D) }
-        return r.height >= 720 ? accent : Color(hex: 0x5E5E5E)
+        if r.cam { return Color(hex: palette.gray ? 0x1C1C1C : 0x1F6BE0) }
+        if r.height >= 2160 { return Color(hex: palette.gray ? 0xFFFFFF : 0xFFC83D) }
+        return r.height >= 720 ? box : Color(hex: 0x5E5E5E)
     }
+}
+
+/// A section of settings whose rows have the theme's colour.
+struct Rows<C: View, H: View, F: View>: View {
+    let content: C
+    let header: H
+    let footer: F
+    init(@ViewBuilder content: () -> C, @ViewBuilder header: () -> H, @ViewBuilder footer: () -> F) {
+        self.content = content()
+        self.header = header()
+        self.footer = footer()
+    }
+    var body: some View { Section { content } header: { header } footer: { footer }.listRowBackground(Theme.panel) }
+}
+extension Rows where H == EmptyView, F == EmptyView {
+    init(@ViewBuilder content: () -> C) { self.init(content: content, header: { EmptyView() }, footer: { EmptyView() }) }
+}
+extension Rows where H == EmptyView {
+    init(@ViewBuilder content: () -> C, @ViewBuilder footer: () -> F) { self.init(content: content, header: { EmptyView() }, footer: footer) }
+}
+extension Rows where H == Text, F == EmptyView {
+    init(_ name: String, @ViewBuilder content: () -> C) { self.init(content: content, header: { Text(name) }, footer: { EmptyView() }) }
 }
 
 extension Color {
@@ -217,8 +249,8 @@ struct MainButton: ButtonStyle {
         configuration.label
             .font(.headline)
             .frame(maxWidth: .infinity, minHeight: 50)
-            .foregroundStyle(Theme.paper)
-            .liquidGlass(in: Capsule(), tint: filled ? Theme.accent : nil)
+            .foregroundStyle(filled ? Theme.on : Theme.paper)
+            .liquidGlass(in: Capsule(), tint: filled ? Theme.fill : nil)
             .scaleEffect(configuration.isPressed ? 0.965 : 1)
             .opacity(configuration.isPressed ? 0.85 : 1)
             .animation(.spring(response: 0.28, dampingFraction: 0.62), value: configuration.isPressed)

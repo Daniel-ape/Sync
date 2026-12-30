@@ -2,8 +2,11 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Every page under Settings.
-private enum SettingsPage: Hashable {
-    case addons, packages, filters, service(Service), trakt, tmdb, ratings, playback, subtitles, rows, look, storage, backup, log, about
+enum SettingsPage: Hashable {
+    /// The page to come back to after the app has been drawn anew in other colours.
+    static var back: SettingsPage?
+
+    case addons, packages, filters, service(Service), trakt, tmdb, ratings, playback, subtitles, rows, theme, look, storage, backup, log, about
 
     var name: String {
         switch self {
@@ -17,6 +20,7 @@ private enum SettingsPage: Hashable {
         case .playback: return "Playback"
         case .subtitles: return "Subtitles and audio"
         case .rows: return "Home rows"
+        case .theme: return "Theme"
         case .look: return "Screen and posters"
         case .storage: return "Storage and history"
         case .backup: return "Backup"
@@ -36,7 +40,8 @@ private enum SettingsPage: Hashable {
         case .playback: return "play.fill"
         case .subtitles: return "captions.bubble.fill"
         case .rows: return "square.stack.fill"
-        case .look: return "paintbrush.fill"
+        case .theme: return "paintpalette.fill"
+        case .look: return "rectangle.portrait.fill"
         case .storage: return "internaldrive.fill"
         case .backup: return "externaldrive.fill"
         case .log: return "text.alignleft"
@@ -55,6 +60,7 @@ private enum SettingsPage: Hashable {
         case .playback: PlaybackSettings()
         case .subtitles: SubtitleSettings()
         case .rows: HomeEditor()
+        case .theme: ThemeSettings()
         case .look: LookSettings()
         case .storage: StorageSettings()
         case .backup: BackupView()
@@ -70,7 +76,8 @@ struct SettingsView: View {
     @EnvironmentObject private var dock: DockState
     @EnvironmentObject private var store: PackageStore
     @Environment(\.horizontalSizeClass) private var width
-    @State private var chosen = SettingsPage.addons
+    @State private var chosen = SettingsPage.back ?? .addons
+    @State private var path = SettingsPage.back.map { NavigationPath([$0]) } ?? NavigationPath()
     var switchProfile: () -> Void = {}
 
     var body: some View {
@@ -78,22 +85,24 @@ struct SettingsView: View {
             if width == .regular && g.size.width >= 950 { columns(g.size.width) } else { single }
         }
         .background(Theme.ink)
+        .onAppear { SettingsPage.back = nil }
     }
 
     private var single: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 PageTitle(name: "Settings").listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                 profile(58)
                 sections { p in
-                    NavigationLink {
-                        p.page.scrollContentBackground(.hidden)
-                            .readableRows()
-                            .background(Theme.ink)
-                            .navigationBarTitleDisplayMode(.inline)
-                            .withoutDock().toolbar(.visible, for: .navigationBar)
-                    } label: { line(p) }
+                    NavigationLink(value: p) { line(p) }.listRowBackground(Theme.panel)
                 }
+            }
+            .navigationDestination(for: SettingsPage.self) { p in
+                p.page.scrollContentBackground(.hidden)
+                    .readableRows()
+                    .background(Theme.ink)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .withoutDock().toolbar(.visible, for: .navigationBar)
             }
             .movesDock()
             .scrollContentBackground(.hidden)
@@ -112,7 +121,7 @@ struct SettingsView: View {
                 sections { p in
                     Button { chosen = p } label: { line(p).contentShape(Rectangle()) }
                         .buttonStyle(.plain)
-                        .listRowBackground(p == chosen ? Color(hex: 0x3A3A3C) : Theme.panel)
+                        .listRowBackground(p == chosen ? Theme.raised : Theme.panel)
                         .accessibilityAddTraits(p == chosen ? .isSelected : [])
                 }
             }
@@ -135,7 +144,7 @@ struct SettingsView: View {
     }
 
     private func profile(_ size: CGFloat) -> some View {
-        Section {
+        Rows {
             Button(action: switchProfile) {
                 HStack(spacing: 14) {
                     ProfileMark(profile: app.profile, size: size)
@@ -160,7 +169,7 @@ struct SettingsView: View {
         }
         Section("Accounts") { row(.trakt); row(.tmdb); row(.ratings) }
         Section("Watching") { row(.playback); row(.subtitles) }
-        Section("Appearance") { row(.rows); row(.look) }
+        Section("Appearance") { row(.theme); row(.rows); row(.look) }
         Section("App") { row(.storage); row(.backup); row(.log); row(.about) }
     }
 
@@ -175,6 +184,7 @@ struct SettingsView: View {
         case .playback: return app.preferences.autoPlay ? "Starts right away" : "Shows sources"
         case .subtitles: return app.preferences.autoSubtitles ? Language.all.first { $0.0 == app.preferences.subtitleLanguage }?.1 ?? "" : "Off"
         case .rows: return "\(app.preferences.home.count) rows"
+        case .theme: return Theme.palette.name
         case .look: return ["portrait": "Locked portrait", "landscape": "Locked landscape"][app.preferences.rotation] ?? "Follows device"
         case .about: return AboutView.version
         case .storage, .backup, .log: return ""
@@ -195,9 +205,9 @@ struct SettingsView: View {
     /// A line with an icon tile: red when it is in use, grey when nothing is connected.
     private func line(_ p: SettingsPage) -> some View {
         HStack(spacing: 14) {
-            Image(systemName: p.icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+            Image(systemName: p.icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(inUse(p) ? Theme.on : Theme.paper)
                 .frame(width: 32, height: 32)
-                .background(inUse(p) ? Theme.accent : Color(hex: 0x4A4A4A), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(inUse(p) ? Theme.fill : Theme.raised, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .accessibilityHidden(true)
             Text(p.name).foregroundStyle(Theme.paper).lineLimit(1).layoutPriority(1)
             Spacer(minLength: 12)
@@ -216,16 +226,16 @@ private struct RatingsView: View {
     var body: some View {
         List {
             if app.hasMDBList {
-                Section { Label("Connected to MDBList", systemImage: "checkmark.circle.fill") } footer: { Text("Movies and series show scores from IMDb, Rotten Tomatoes, Metacritic, Letterboxd, TMDB and Trakt, when the site has one.") }
-                Section { Button("Disconnect", role: .destructive) { Task { try? await app.setMDBList(nil) } } }
+                Rows { Label("Connected to MDBList", systemImage: "checkmark.circle.fill") } footer: { Text("Movies and series show scores from IMDb, Rotten Tomatoes, Metacritic, Letterboxd, TMDB and Trakt, when the site has one.") }
+                Rows { Button("Disconnect", role: .destructive) { Task { try? await app.setMDBList(nil) } } }
             } else {
-                Section {
+                Rows {
                     SecureField("API key", text: $key)
                     Button(busy ? "Checking…" : "Connect") { connect() }.disabled(busy || key.isEmpty)
                 } footer: { Text(message.isEmpty ? "IMDb scores and votes always show. For Rotten Tomatoes, Metacritic and Letterboxd too, create a free MDBList account, open Preferences, find API Access and copy the key here. It is stored only on this device." : message) }
-                Section { Link("Get a key from MDBList", destination: URL(string: "https://mdblist.com/preferences/")!) }
+                Rows { Link("Get a key from MDBList", destination: URL(string: "https://mdblist.com/preferences/")!) }
             }
-            Section { Text(IMDbData.credit).font(.footnote).foregroundStyle(Theme.dim) }
+            Rows { Text(IMDbData.credit).font(.footnote).foregroundStyle(Theme.dim) }
         }
         .scrollContentBackground(.hidden).background(Theme.ink).navigationTitle("Ratings")
     }
@@ -250,9 +260,9 @@ private struct AboutView: View {
                 .frame(maxWidth: .infinity).padding(.vertical, 20)
             }
             .listRowBackground(Color.clear)
-            Section { Text("Sync contains no movies or series. You choose your own sources and are responsible for them being legal.") }
-            Section { Text("Titles come from Cinemeta, and from Trakt and TMDB if you connect them. This product uses the TMDB API but is not endorsed or certified by TMDB. Subtitles come from OpenSubtitles.") }
-            Section { Text(IMDbData.credit) }
+            Rows { Text("Sync contains no movies or series. You choose your own sources and are responsible for them being legal.") }
+            Rows { Text("Titles come from Cinemeta, and from Trakt and TMDB if you connect them. This product uses the TMDB API but is not endorsed or certified by TMDB. Subtitles come from OpenSubtitles.") }
+            Rows { Text(IMDbData.credit) }
         }
         .font(.subheadline).foregroundStyle(Theme.paper)
         .navigationTitle("About Sync")
@@ -263,13 +273,13 @@ private struct PlaybackSettings: View {
     @EnvironmentObject private var app: AppModel
     var body: some View {
         Form {
-            Section {
+            Rows {
                 Picker("When you tap Play", selection: $app.preferences.autoPlay) { Text("Show sources").tag(false); Text("Start best source").tag(true) }
                 Toggle("Resume where you left off", isOn: $app.preferences.resume)
                 Toggle("Play next episode automatically", isOn: $app.preferences.autoNext)
                 Toggle("Look for sources in advance", isOn: $app.preferences.prefetch)
             } footer: { Text("Looking in advance means the search starts when you open a movie or series, before you tap Play.") }
-            Section {
+            Rows {
                 Picker("Skip forward and back", selection: $app.preferences.skip) { ForEach([10, 15, 30, 60], id: \.self) { Text("\($0) seconds").tag($0) } }
                 Picker("Speed", selection: $app.preferences.speed) { ForEach(PlaybackSpeed.all, id: \.self) { Text(PlaybackSpeed.label($0)).tag($0) } }
                 Picker("Player", selection: $app.preferences.externalPlayer) { Text("Built-in").tag("none"); ForEach(ExternalPlayer.allCases) { Text($0.name).tag($0.rawValue) } }
@@ -283,15 +293,15 @@ private struct SourceSettings: View {
     @EnvironmentObject private var app: AppModel
     var body: some View {
         Form {
-            Section("Sorting") {
+            Rows("Sorting") {
                 Picker("Show first", selection: $app.preferences.sortBy) { Text("Best quality").tag("best"); Text("Largest file").tag("large"); Text("Smallest file").tag("small"); Text("Most seeders").tag("seeders") }
             }
-            Section("Quality") {
+            Rows("Quality") {
                 Picker("Highest", selection: $app.preferences.maxHeight) { Text("4K").tag(2160); Text("1080p").tag(1080); Text("720p").tag(720) }
                 Picker("Lowest", selection: $app.preferences.minHeight) { Text("All").tag(0); Text("720p").tag(720); Text("1080p").tag(1080) }
                 Picker("Largest file", selection: $app.preferences.maxGB) { Text("No limit").tag(0); ForEach([2, 5, 10, 20, 40, 80], id: \.self) { Text("\($0) GB").tag($0) } }
             }
-            Section("Hide") {
+            Rows("Hide") {
                 Toggle("Cinema copies", isOn: $app.preferences.hideCam)
                 Toggle("HDR and Dolby Vision", isOn: $app.preferences.hideHDR)
                 Toggle("HEVC (x265)", isOn: $app.preferences.hideHEVC)
@@ -306,13 +316,13 @@ private struct SubtitleSettings: View {
     @EnvironmentObject private var app: AppModel
     var body: some View {
         Form {
-            Section("Subtitles") {
+            Rows("Subtitles") {
                 Toggle("Turn on automatically", isOn: $app.preferences.autoSubtitles)
                 Picker("Language", selection: $app.preferences.subtitleLanguage) { ForEach(Language.all, id: \.0) { Text($0.1).tag($0.0) } }
                 Picker("Size", selection: $app.preferences.subtitleSize) { Text("Small").tag(20); Text("Normal").tag(16); Text("Large").tag(12); Text("Extra large").tag(9) }
                 Picker("Position", selection: $app.preferences.subtitleLift) { ForEach(SubtitlePlace.all, id: \.lift) { Text($0.name).tag($0.lift) } }
             }
-            Section("Audio") {
+            Rows("Audio") {
                 Picker("Language", selection: $app.preferences.audioLanguage) { Text("File default").tag(""); ForEach(Language.all, id: \.0) { Text($0.1).tag($0.0) } }
             }
         }
@@ -320,11 +330,56 @@ private struct SubtitleSettings: View {
     }
 }
 
+private struct ThemeSettings: View {
+    @EnvironmentObject private var app: AppModel
+    var body: some View {
+        List {
+            Rows {
+                ForEach(Palette.all) { p in
+                    let on = p.id == Theme.palette.id
+                    Button {
+                        guard !on else { return }
+                        SettingsPage.back = .theme
+                        app.preferences.theme = p.id
+                    } label: {
+                        HStack(spacing: 16) {
+                            preview(p)
+                            Text(p.name).font(.body.weight(.medium)).foregroundStyle(Theme.paper)
+                            Spacer()
+                            if on { Image(systemName: "checkmark").font(.body.weight(.bold)).foregroundStyle(Theme.accent) }
+                        }
+                        .padding(.vertical, 5).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                }
+            } footer: { Text("A theme changes only the colors. Each profile has its own. Dark OLED uses only black, white and gray.") }
+        }
+        .navigationTitle("Theme")
+    }
+    /// The app in miniature: a button, a line of text and two cards.
+    private func preview(_ p: Palette) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
+                Capsule().fill(LinearGradient(colors: [Color(hex: p.fill), Color(hex: p.fillEnd)], startPoint: .top, endPoint: .bottom)).frame(width: 34, height: 11)
+                Circle().fill(Color(hex: p.accent)).frame(width: 9, height: 9)
+            }
+            Capsule().fill(Color(hex: p.dim)).frame(width: 46, height: 4)
+            HStack(spacing: 5) {
+                RoundedRectangle(cornerRadius: 3).fill(Color(hex: p.panel)).frame(width: 30, height: 15)
+                RoundedRectangle(cornerRadius: 3).fill(Color(hex: p.raised)).frame(width: 30, height: 15)
+            }
+        }
+        .padding(8).frame(width: 84, height: 60, alignment: .leading)
+        .background(Color(hex: p.ink), in: RoundedRectangle(cornerRadius: 10, style: .continuous)).hairline(10)
+        .accessibilityHidden(true)
+    }
+}
+
 private struct LookSettings: View {
     @EnvironmentObject private var app: AppModel
     var body: some View {
         Form {
-            Section {
+            Rows {
                 Picker("Poster style", selection: $app.preferences.posterStyle) { Text("Portrait").tag("standing"); Text("Landscape").tag("lying") }
                 Picker("Poster size", selection: $app.preferences.posterSize) { Text("Small").tag("small"); Text("Medium").tag("medium"); Text("Large").tag("large") }
                 Picker("Screen rotation", selection: $app.preferences.rotation) { Text("Locked portrait").tag("portrait"); Text("Locked landscape").tag("landscape"); Text("Follows device").tag("free") }
@@ -341,11 +396,11 @@ private struct StorageSettings: View {
     @State private var asking = false
     var body: some View {
         Form {
-            Section {
+            Rows {
                 HStack { Text("Saved images"); Spacer(); Text(ByteCountFormatter.string(fromByteCount: Int64(used), countStyle: .file)).foregroundStyle(Theme.dim) }
                 Button("Clear images") { URLCache.shared.removeAllCachedResponses(); used = 0 }
             }
-            Section {
+            Rows {
                 Button("Clear history for \(app.profile.name)", role: .destructive) { asking = true }
             } footer: { Text("My list is kept. Trakt is not changed.") }
         }
@@ -365,13 +420,13 @@ private struct BackupView: View {
     @State private var message = ""
     var body: some View {
         Form {
-            Section {
+            Rows {
                 if let file { ShareLink("Save backup", item: file) }
                 Button(file == nil ? "Create backup" : "Create a new backup") {
                     do { file = try app.makeBackup(); message = "" } catch { message = error.localizedDescription }
                 }
             } footer: { Text("Profiles, lists, history, settings, and addon links. Keys and sign-ins are not included. Links may contain your own keys, so don't share the file.") }
-            Section {
+            Rows {
                 Button(busy ? "Restoring…" : "Restore from file") { choosing = true }.disabled(busy)
             } footer: { Text(message) }
         }
@@ -407,15 +462,15 @@ private struct ServiceView: View {
     var body: some View {
         Form {
             if app.services.contains(service) {
-                Section { Text(message.isEmpty ? "Connected" : message); Button("Disconnect", role: .destructive) { app.disconnect(service); message = "" } }
+                Rows { Text(message.isEmpty ? "Connected" : message); Button("Disconnect", role: .destructive) { app.disconnect(service); message = "" } }
             } else {
-                Section {
+                Rows {
                     SecureField("API key", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled()
                     Button(busy ? "Checking…" : "Connect") { connect() }.disabled(busy || key.isEmpty)
                 } footer: { Text(message.isEmpty ? "The key is stored in the device's keychain and is only sent to \(service.name)." : message) }
-                if let url = URL(string: service.keyPage) { Section { Link("Get your key from \(service.name)", destination: url) } }
+                if let url = URL(string: service.keyPage) { Rows { Link("Get your key from \(service.name)", destination: url) } }
             }
-            if !service.canCheckCache { Section { Text("\(service.name) can't say in advance which sources are ready. The app tries them one by one.").font(.footnote).foregroundStyle(Theme.dim) } }
+            if !service.canCheckCache { Rows { Text("\(service.name) can't say in advance which sources are ready. The app tries them one by one.").font(.footnote).foregroundStyle(Theme.dim) } }
         }
         .navigationTitle(service.name)
         .task { if let c = app.debrid(service) { do { message = try await c.account() } catch { message = error.localizedDescription } } }
@@ -442,24 +497,24 @@ struct TraktView: View {
     var body: some View {
         Form {
             if app.trakt?.isConnected == true {
-                Section {
+                Rows {
                     Button(busy ? "Syncing…" : "Sync now") { run { message = try await app.syncTrakt() } }.disabled(busy)
                     Button("Disconnect", role: .destructive) { app.setTrakt(nil); message = "" }
                 } footer: { Text(message.isEmpty ? "What you watch and add to your list is sent to Trakt automatically." : message) }
-                Section { NavigationLink { TraktRows() } label: { Text("Add Trakt rows to Home") } }
+                Rows { NavigationLink { TraktRows() } label: { Text("Add Trakt rows to Home") } }
             } else if let code {
-                Section("Enter the code on Trakt") {
+                Rows("Enter the code on Trakt") {
                     Text(code.userCode).font(.system(.largeTitle, design: .monospaced).bold()).frame(maxWidth: .infinity).textSelection(.enabled)
                     Button("Copy the code and open Trakt") { UIPasteboard.general.string = code.userCode; if let url = URL(string: code.page) { openURL(url) } }
                 }
-                Section { HStack { ProgressView(); Text(message.isEmpty ? "Waiting for your approval" : message) } }
+                Rows { HStack { ProgressView(); Text(message.isEmpty ? "Waiting for your approval" : message) } }
             } else {
-                Section {
+                Rows {
                     TextField("Client ID", text: $id).textInputAutocapitalization(.never).autocorrectionDisabled()
                     SecureField("Client Secret", text: $secret)
                     Button("Connect") { connect() }.disabled(busy || id.isEmpty || secret.isEmpty)
                 } footer: { Text(message.isEmpty ? "Create your own app on Trakt, it takes a minute. Enter urn:ietf:wg:oauth:2.0:oob as the Redirect URI. Then copy the Client ID and Client Secret here." : message) }
-                Section { Link("Create an app on Trakt", destination: URL(string: "https://trakt.tv/oauth/applications/new")!) }
+                Rows { Link("Create an app on Trakt", destination: URL(string: "https://trakt.tv/oauth/applications/new")!) }
             }
         }
         .navigationTitle("Trakt")
@@ -511,11 +566,11 @@ struct PackagesView: View {
 
     var body: some View {
         List {
-            Section {
+            Rows {
                 TextField("Link to a vendor or package", text: $link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button(busy ? "Loading…" : "Add") { add(link) }.disabled(busy || link.isEmpty)
             } footer: { Text(message.isEmpty ? "The same links as in Syncler. Only add packages from someone you trust, they run code in the app." : message) }
-            Section("Installed") {
+            Rows("Installed") {
                 ForEach(store.packages) { package in
                     VStack(alignment: .leading, spacing: 8) {
                         Toggle(isOn: Binding(get: { package.enabled }, set: { store.setEnabled(package, $0) })) {
@@ -580,7 +635,7 @@ private struct PackageAccountView: View {
     @State private var password = ""
     var body: some View {
         Form {
-            Section {
+            Rows {
                 if account.type == "basic" {
                     TextField("Username", text: $user).textInputAutocapitalization(.never).autocorrectionDisabled()
                     SecureField("Password", text: $password)
@@ -606,7 +661,7 @@ private struct AddonsView: View {
     @State private var busy = false
     var body: some View {
         List {
-            Section {
+            Rows {
                 TextField("Link to manifest.json", text: $link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button(busy ? "Loading…" : "Add") {
                     busy = true
@@ -617,7 +672,7 @@ private struct AddonsView: View {
                 }
                 .disabled(busy || link.isEmpty)
             } footer: { Text(message.isEmpty ? "Stremio addons that provide sources or subtitles." : message) }
-            Section {
+            Rows {
                 ForEach(app.addons) { addon in
                     Toggle(isOn: Binding(get: { addon.enabled }, set: { app.setAddon(addon, enabled: $0) })) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -641,6 +696,7 @@ private struct LogView: View {
         List(log.log.reversed()) { line in
             Text(line.text).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                 .foregroundStyle(line.level == "error" ? Theme.accent : line.level == "warn" ? Theme.gold : Theme.paper)
+                .listRowBackground(Theme.panel)
         }
         .scrollContentBackground(.hidden)
         .background(Theme.ink)

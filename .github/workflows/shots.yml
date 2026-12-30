@@ -32,8 +32,8 @@ jobs:
             xcrun simctl boot "$2"; xcrun simctl bootstatus "$2" -b > /dev/null
             xcrun simctl install "$2" "$app"
             for s in $(cat .github/shots.txt); do
-              name=${s%%[0-9]*}; [ "$1" = ipad ] && [ "$name" = home ] && name=ipad
-              args="-demo $name"; [ "$name" = start ] && args=""
+              base=${s%%-*}; theme=${s#$base}; theme=${theme#-}; name=${base%%[0-9]*}; [ "$1" = ipad ] && [ "$name" = home ] && name=ipad
+              args="-demo $name -theme ${theme:-sync}"; [ "$name" = start ] && args=""
               case $name in player*)
                 xcrun simctl launch --terminate-running-process --console-pty "$2" app.spola.ios $args > vlc.txt 2>&1 & sleep 25
                 for n in $(seq 1 14); do

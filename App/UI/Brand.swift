@@ -31,8 +31,9 @@ struct SyncMark: View {
     var dots = true
     var body: some View {
         ZStack {
-            half([.init(color: Color(hex: 0x7A2CF0), location: 0.12), .init(color: Color(hex: 0xC81F86), location: 0.5), .init(color: Color(hex: 0xFF3044), location: 0.88)])
-            half([.init(color: Color(hex: 0xCDBDF2), location: 0.12), .init(color: Color(hex: 0xFFFFFF), location: 0.5)]).rotationEffect(.degrees(180))
+            half(Theme.palette.gray ? [.init(color: Color(hex: 0x4A4A4A), location: 0.12), .init(color: Color(hex: 0xA8A8A8), location: 0.88)]
+                : [.init(color: Color(hex: 0x7A2CF0), location: 0.12), .init(color: Color(hex: 0xC81F86), location: 0.5), .init(color: Color(hex: 0xFF3044), location: 0.88)])
+            half([.init(color: Color(hex: Theme.palette.gray ? 0xCCCCCC : 0xCDBDF2), location: 0.12), .init(color: Color(hex: 0xFFFFFF), location: 0.5)]).rotationEffect(.degrees(180))
         }
         .frame(width: height * Board.size.width / Board.size.height, height: height)
         .accessibilityHidden(true)

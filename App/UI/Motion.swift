@@ -115,6 +115,6 @@ struct HomeSkeleton: View {
         .accessibilityElement(children: .ignore).accessibilityLabel("Loading…")
     }
     private func block(_ w: CGFloat, _ h: CGFloat, _ r: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: r, style: .continuous).fill(Color(hex: 0x1E1E1E)).frame(width: w, height: h)
+        RoundedRectangle(cornerRadius: r, style: .continuous).fill(Theme.panel).frame(width: w, height: h)
     }
 }

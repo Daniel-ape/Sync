@@ -117,6 +117,7 @@ struct Preferences: Codable, Equatable {
     /// How far up the subtitles are moved, in hundredths of the screen.
     var subtitleLift = 0
     // Look
+    var theme = "sync"
     var posterSize = "medium"
     /// "standing" or "lying".
     var posterStyle = "standing"
@@ -141,7 +142,7 @@ struct Preferences: Codable, Equatable {
         read(.hideHEVC, &hideHEVC); read(.onlyCached, &onlyCached); read(.sortBy, &sortBy); read(.autoPlay, &autoPlay); read(.autoNext, &autoNext)
         read(.resume, &resume); read(.skip, &skip); read(.speed, &speed); read(.audioLanguage, &audioLanguage); read(.externalPlayer, &externalPlayer)
         read(.subtitleLanguage, &subtitleLanguage); read(.autoSubtitles, &autoSubtitles); read(.subtitleSize, &subtitleSize); read(.subtitleLift, &subtitleLift)
-        read(.posterSize, &posterSize); read(.posterStyle, &posterStyle); read(.startPage, &startPage); read(.hiddenRows, &hiddenRows); read(.homeRows, &homeRows); read(.prefetch, &prefetch); read(.listOrder, &listOrder); read(.searches, &searches); read(.rotation, &rotation)
+        read(.theme, &theme); read(.posterSize, &posterSize); read(.posterStyle, &posterStyle); read(.startPage, &startPage); read(.hiddenRows, &hiddenRows); read(.homeRows, &homeRows); read(.prefetch, &prefetch); read(.listOrder, &listOrder); read(.searches, &searches); read(.rotation, &rotation)
         hiddenRows = hiddenRows.map(OldNames.english)
         homeRows = homeRows?.map { row in var row = row; row.name = OldNames.english(row.name); return row }
     }

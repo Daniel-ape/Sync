@@ -34,5 +34,5 @@ jobs:
       - name: Testa kärnan
         run: |
           cd App/Core
-          swiftc -swift-version 5 HTTP.swift Titles.swift Ranking.swift Debrid.swift Cloud.swift Addons.swift Library.swift Trakt.swift Models.swift Home.swift Extras.swift IMDbData.swift ../../Tests/main.swift -o /tmp/coretests
+          swiftc -swift-version 5 HTTP.swift Titles.swift Ranking.swift Debrid.swift Cloud.swift Addons.swift Library.swift Trakt.swift Models.swift Home.swift Extras.swift IMDbData.swift Palette.swift ../../Tests/main.swift -o /tmp/coretests
           /tmp/coretests

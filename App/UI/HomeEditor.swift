@@ -10,14 +10,14 @@ struct HomeEditor: View {
 
     var body: some View {
         List {
-            Section("Add a row") {
+            Rows("Add a row") {
                 NavigationLink { TraktRows() } label: { source("Trakt", "Top lists, picks for you and your own lists", "arrow.triangle.2.circlepath") }
                 NavigationLink { TMDBRows() } label: { source("TMDB", "Trends, streaming services, genres and lists", "film.stack") }
                 NavigationLink { GenreRows() } label: { source("Genres", "Popular, new and top rated", "theatermasks") }
                 NavigationLink { AddonRows() } label: { source("Addons", "Catalogs from an addon", "puzzlepiece") }
                 NavigationLink { OwnRows() } label: { source("Yours", "My list and what you're watching", "bookmark") }
             }
-            Section {
+            Rows {
                 ForEach(app.preferences.home) { row in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -32,7 +32,7 @@ struct HomeEditor: View {
                 .onMove { app.preferences.home.move(fromOffsets: $0, toOffset: $1) }
                 .onDelete { app.preferences.home.remove(atOffsets: $0) }
             } header: { Text("Your rows") } footer: { Text("Tap Edit to move or remove rows. You can also swipe a row to the left.") }
-            Section { Button("Reset Home", role: .destructive) { resetting = true } }
+            Rows { Button("Reset Home", role: .destructive) { resetting = true } }
         }
         .environment(\.editMode, $mode)
         .scrollContentBackground(.hidden)
@@ -99,7 +99,7 @@ private struct LinkSection: View {
     @State private var link = ""
     @State private var message = ""
     var body: some View {
-        Section {
+        Rows {
             TextField("Link to a list", text: $link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button("Add list") { add() }.disabled(link.isEmpty)
         } header: { Text("List from a link") } footer: { Text(message.isEmpty ? hint : message) }
@@ -120,11 +120,11 @@ struct TraktRows: View {
     var body: some View {
         RowPage(name: "Trakt") {
             if app.trakt?.isConnected != true {
-                Section { NavigationLink { TraktView() } label: { Text("Connect Trakt") } } footer: { Text("The rows appear once Trakt is connected.") }
+                Rows { NavigationLink { TraktView() } label: { Text("Connect Trakt") } } footer: { Text("The rows appear once Trakt is connected.") }
             }
-            Section("Catalogs") { ForEach(TraktCatalog.standard) { AddLine(row: .trakt($0)) } }
+            Rows("Catalogs") { ForEach(TraktCatalog.standard) { AddLine(row: .trakt($0)) } }
             if app.trakt?.isConnected == true {
-                Section("Your lists and liked lists") {
+                Rows("Your lists and liked lists") {
                     if loading { ProgressView() }
                     ForEach(lists) { AddLine(row: .trakt($0)) }
                     if !loading && lists.isEmpty { Text(problem ?? "You have no lists on Trakt.").foregroundStyle(Theme.dim) }
@@ -152,21 +152,21 @@ struct TMDBRows: View {
     var body: some View {
         RowPage(name: "TMDB") {
             if app.hasTMDB {
-                Section("Top lists") { ForEach(TMDB.standard) { AddLine(row: $0) } }
-                Section {
+                Rows("Top lists") { ForEach(TMDB.standard) { AddLine(row: $0) } }
+                Rows {
                     Picker("Show", selection: $kind) { ForEach(Kind.allCases) { Text($0.label).tag($0) } }.pickerStyle(.segmented)
                     if !message.isEmpty { Text(message).foregroundStyle(Theme.dim) }
                 }
-                Section("Streaming services") { ForEach(services) { AddLine(row: $0) } }
-                Section("Genres") { ForEach(genres) { AddLine(row: $0) } }
+                Rows("Streaming services") { ForEach(services) { AddLine(row: $0) } }
+                Rows("Genres") { ForEach(genres) { AddLine(row: $0) } }
                 LinkSection(origin: .tmdb, hint: "For example https://www.themoviedb.org/list/123.")
-                Section { Button("Disconnect TMDB", role: .destructive) { Task { try? await app.setTMDB(nil) } } }
+                Rows { Button("Disconnect TMDB", role: .destructive) { Task { try? await app.setTMDB(nil) } } }
             } else {
-                Section {
+                Rows {
                     SecureField("API key", text: $key)
                     Button(busy ? "Checking…" : "Connect") { connect() }.disabled(busy || key.isEmpty)
                 } footer: { Text(message.isEmpty ? "The key is free. Create a TMDB account, open API in its settings and copy the key here. It is stored only on this device." : message) }
-                Section { Link("Get a key from TMDB", destination: URL(string: "https://www.themoviedb.org/settings/api")!) }
+                Rows { Link("Get a key from TMDB", destination: URL(string: "https://www.themoviedb.org/settings/api")!) }
             }
         }
         .task(id: "\(app.hasTMDB) \(kind.rawValue)") { await load() }
@@ -193,9 +193,9 @@ private struct GenreRows: View {
     @State private var kind = Kind.series
     var body: some View {
         RowPage(name: "Genres") {
-            Section { Picker("Show", selection: $kind) { ForEach(Kind.allCases) { Text($0.label).tag($0) } }.pickerStyle(.segmented) }
-            Section("Top lists") { ForEach(HomeEntry.lists.filter { $0.kind == kind && $0.path.hasSuffix("|") }) { AddLine(row: $0) } }
-            Section("Genres") {
+            Rows { Picker("Show", selection: $kind) { ForEach(Kind.allCases) { Text($0.label).tag($0) } }.pickerStyle(.segmented) }
+            Rows("Top lists") { ForEach(HomeEntry.lists.filter { $0.kind == kind && $0.path.hasSuffix("|") }) { AddLine(row: $0) } }
+            Rows("Genres") {
                 ForEach(Catalog.genres, id: \.self) { g in AddLine(row: .catalog("\(g): \(kind.label.lowercased())", kind, .popular, g)) }
             }
         }
@@ -210,14 +210,14 @@ private struct AddonRows: View {
     @State private var busy = false
     var body: some View {
         RowPage(name: "Addons") {
-            Section {
+            Rows {
                 TextField("Link to manifest.json", text: $link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button(busy ? "Loading…" : "Show catalogs") { fetch(link) }.disabled(busy || link.isEmpty)
             } footer: { Text(message.isEmpty ? "Only the catalog is used. The addon is not added as a source." : message) }
             if !app.addons.isEmpty {
-                Section("Addons you already have") { ForEach(app.addons) { a in Button(a.name) { fetch(a.base) }.disabled(busy) } }
+                Rows("Addons you already have") { ForEach(app.addons) { a in Button(a.name) { fetch(a.base) }.disabled(busy) } }
             }
-            if !found.isEmpty { Section("Catalogs") { ForEach(found) { AddLine(row: $0) } } }
+            if !found.isEmpty { Rows("Catalogs") { ForEach(found) { AddLine(row: $0) } } }
         }
     }
     private func fetch(_ address: String) {
@@ -233,5 +233,5 @@ private struct AddonRows: View {
 }
 
 private struct OwnRows: View {
-    var body: some View { RowPage(name: "Yours") { Section { ForEach(HomeEntry.library) { AddLine(row: $0) } } } }
+    var body: some View { RowPage(name: "Yours") { Rows { ForEach(HomeEntry.library) { AddLine(row: $0) } } } }
 }

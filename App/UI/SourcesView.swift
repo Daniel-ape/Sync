@@ -314,7 +314,7 @@ struct SourceRow: View {
                     .font(.caption2.bold()).accessibilityElement(children: .ignore).accessibilityLabel("Ready to play")
                 }
             }
-            .foregroundStyle(r.height >= 2160 && !r.cam ? Theme.ink : Theme.paper)
+            .foregroundStyle(r.height >= 2160 && !r.cam ? Color.black : Theme.paper)
             .padding(.horizontal, 6)
             .frame(width: wide ? 120 : 66).frame(maxHeight: .infinity)
             .background(Theme.quality(r))
@@ -335,7 +335,7 @@ struct SourceRow: View {
             .foregroundStyle(Theme.paper)
             .padding(.horizontal, 8)
             .frame(width: wide ? 180 : 80).frame(maxHeight: .infinity)
-            .background(Theme.accent)
+            .background(Theme.box)
         }
         .frame(minHeight: 50)
         .fixedSize(horizontal: false, vertical: true)

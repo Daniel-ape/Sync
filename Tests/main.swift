@@ -306,6 +306,56 @@ check("gzip header", IMDbData.gzipStart(Data([0x1f, 0x8b, 8, 8, 0, 0, 0, 0, 0, 0
 let nightFilm = Title(id: "tt0063350", kind: .movie, name: "A")
 check("lying picture", nightFilm.wide?.contains("/background/medium/tt0063350/") == true && Title(id: "kitsu:1", kind: .series, name: "B").wide == nil)
 check("poster style in old settings", (try? JSONDecoder().decode(Preferences.self, from: Data("{}".utf8)))?.posterStyle == "standing")
+func light(_ hex: UInt32) -> Double {
+    func part(_ shift: UInt32) -> Double {
+        let v: Double = Double((hex >> shift) & 0xFF) / 255
+        return v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+    }
+    let r: Double = 0.2126 * part(16), g: Double = 0.7152 * part(8), b: Double = 0.0722 * part(0)
+    return r + g + b
+}
+func contrast(_ a: UInt32, _ b: UInt32) -> Double {
+    let x: Double = light(a), y: Double = light(b)
+    return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+}
+for p in Palette.all {
+    var weak: [String] = []
+    func need(_ name: String, _ a: UInt32, _ b: UInt32, _ least: Double) {
+        let c: Double = contrast(a, b)
+        if c < least { weak.append(name + " " + String(format: "%.2f", c)) }
+    }
+    need("dim", p.dim, p.panel, 4.5)
+    need("chosen", p.dim, p.raised, 3)
+    need("accent", p.accent, p.panel, 3)
+    need("button", p.on, p.fill, 3.5)
+    need("button end", p.on, p.fillEnd, 3.5)
+    need("box", 0xFFFFFF, p.box, 4.4)
+    need("control", p.control, p.panel, 2)
+    check("theme " + p.id + " " + weak.joined(separator: ", "), weak.isEmpty)
+}
+let gray = Palette.named("oled")
+let grays: [UInt32] = [gray.ink, gray.panel, gray.raised, gray.line, gray.dim, gray.accent, gray.fill, gray.fillEnd, gray.on, gray.box, gray.control]
+check("oled is gray", grays.allSatisfy { (c: UInt32) -> Bool in c == (c & 0xFF) * 0x010101 })
+check("theme in old settings", (try? JSONDecoder().decode(Preferences.self, from: Data("{}".utf8)))?.theme == "sync" && Palette.named("gone").id == "sync")
+// Watching a series again
+var rerun = Title(id: "tt77", kind: .series, name: "Show")
+rerun.episodes = (1...3).map { Episode(season: 1, number: $0, name: "E\($0)") }
+var shelfLib = Library()
+for e in rerun.episodes { shelfLib.markWatched(Target(title: rerun, episode: e), full: rerun) }
+check("all seen", shelfLib.watched.count == 3 && shelfLib.progress.isEmpty)
+let secondRound = shelfLib.watchAgain(rerun)
+check("again starts at one", secondRound?.episode?.number == 1 && shelfLib.upNext(rerun)?.number == 1 && shelfLib.watched.count == 3)
+_ = shelfLib.report(secondRound!, position: 580, duration: 600, full: rerun)
+check("again goes on", shelfLib.upNext(rerun)?.number == 2 && shelfLib.again?["tt77"]?.count == 1)
+shelfLib.progress["tt77"] = nil
+check("again remembers its place", shelfLib.upNext(rerun)?.number == 2)
+for e in rerun.episodes.dropFirst() { shelfLib.markWatched(Target(title: rerun, episode: e), full: rerun) }
+check("again ends", shelfLib.again?["tt77"] == nil && shelfLib.progress["tt77"] == nil && shelfLib.watched.count == 3)
+let movieAgain = Target(title: Title(id: "tt78", kind: .movie, name: "M"))
+_ = shelfLib.report(movieAgain, position: 300, duration: 6000, full: movieAgain.title)
+shelfLib.rewind(movieAgain)
+check("from the beginning", shelfLib.resumePoint(movieAgain) == nil && shelfLib.progress["tt78"] != nil)
+check("old library", (try? JSONDecoder().decode(Library.self, from: Data(#"{"watchlist":[],"watched":["tt1"],"progress":{}}"#.utf8)))?.watched == ["tt1"])
 
 print("\(ok) klarade, \(bad) fel")
 exit(bad == 0 ? 0 : 1)
