@@ -244,6 +244,7 @@ struct WatchingView: View {
 }
 
 private struct DemoView: View {
+    @EnvironmentObject private var app: AppModel
     let screen: String
     private var film: Title {
         var t = Title(id: screen == "series" ? "tt0052520" : "tt0063350", kind: screen == "series" ? .series : .movie, name: screen == "series" ? "The Twilight Zone" : "Night of the Living Dead")
@@ -270,6 +271,8 @@ private struct DemoView: View {
             }
             .listStyle(.plain).background(Theme.ink)
         case "player": PlayerDemo()
+        case "lying": HomeView(openSettings: {}).onAppear { app.preferences.posterStyle = "lying" }
+        case "lyinglist": NavigationStack { ShelfView(shelf: .catalog("Top rated popular series", .series, .rated)) }.onAppear { app.preferences.posterStyle = "lying" }
         case "wide":
             SettingsView().overlay(alignment: .top) { Dock(tab: .constant(.settings)) {} }
                 .task { try? await Task.sleep(nanoseconds: 2_000_000_000); Orientation.set(.landscape, lock: false) }

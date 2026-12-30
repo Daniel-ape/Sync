@@ -26,7 +26,7 @@ jobs:
             || { grep -E "error:|fatal" sim.log | sort -u | head -40; tail -20 sim.log; exit 1; }
           app=$(ls -d sim/Build/Products/Debug-iphonesimulator/Spola.app)
           python3 .github/test/serve.py > /dev/null 2>&1 &
-          for d in "ipad $pad"; do
+          for d in "ipad $pad" "iphone $phone"; do
             set -- $d
             [ -n "${2:-}" ] || continue
             xcrun simctl boot "$2"; xcrun simctl bootstatus "$2" -b > /dev/null
@@ -44,7 +44,7 @@ jobs:
                 continue;;
               esac
               pid=$(xcrun simctl launch --terminate-running-process "$2" app.spola.ios $args | awk '{print $NF}') || true
-              [ "$s" = "$name" ] && sleep 25 || sleep 150
+              sleep 25
               if kill -0 "$pid" 2>/dev/null; then echo "ALIVE $1-$s"; else echo "CRASHED $1-$s"; fi
               xcrun simctl io "$2" screenshot full.png > /dev/null 2>&1
               sips -Z 1000 -s format jpeg -s formatOptions 60 full.png --out small.jpg > /dev/null

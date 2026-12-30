@@ -36,14 +36,29 @@ struct Backdrop: View {
 struct Poster: View {
     @EnvironmentObject private var app: AppModel
     let title: Title
+    private var lying: Bool { app.preferences.posterStyle == "lying" }
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            picture
+            // A lying picture seldom says what the title is called.
+            if lying { Text(title.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.paper).lineLimit(1).frame(height: PosterSize.name - 6) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title.name)
+    }
+    private var picture: some View {
         Color.clear
-            .aspectRatio(2 / 3, contentMode: .fit)
+            .aspectRatio(lying ? 16 / 9 : 2 / 3, contentMode: .fit)
             .background {
                 ZStack {
                     Theme.panel
-                    Text(title.name).font(.footnote.weight(.semibold)).foregroundStyle(Theme.dim).multilineTextAlignment(.center).padding(8)
-                    Picture(address: title.poster?.replacingOccurrences(of: "/poster/small/", with: "/poster/medium/"), pixels: 720)
+                    if lying {
+                        Image(systemName: "film").font(.title2).foregroundStyle(Theme.dim)
+                        Picture(address: title.wide, pixels: 900)
+                    } else {
+                        Text(title.name).font(.footnote.weight(.semibold)).foregroundStyle(Theme.dim).multilineTextAlignment(.center).padding(8)
+                        Picture(address: title.poster?.replacingOccurrences(of: "/poster/small/", with: "/poster/medium/"), pixels: 720)
+                    }
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -59,8 +74,6 @@ struct Poster: View {
                     Button { app.setWatched(Target(title: title), !seen, full: title) } label: { Label(seen ? "Mark as unwatched" : "Mark as watched", systemImage: "checkmark.circle") }
                 }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(title.name)
     }
 }
 
@@ -110,7 +123,7 @@ struct PosterRow: View {
     var shelf: HomeEntry?
     @Environment(\.horizontalSizeClass) private var width
     @EnvironmentObject private var app: AppModel
-    private var size: CGFloat { PosterSize.row(app.preferences.posterSize, wide: width == .regular) }
+    private var size: CGFloat { PosterSize.row(app.preferences, wide: width == .regular) }
     var body: some View {
         if !titles.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
@@ -127,22 +140,41 @@ struct PosterRow: View {
                     }
                     .pageSides()
                 }
-                .frame(height: size * 1.5)
+                .frame(height: PosterSize.height(app.preferences, size))
             }
         }
     }
 }
 
 enum PosterSize {
-    static func row(_ size: String, wide: Bool) -> CGFloat {
-        switch size {
+    /// Room for the name under a lying picture.
+    static let name: CGFloat = 26
+
+    static func height(_ p: Preferences, _ width: CGFloat) -> CGFloat { p.posterStyle == "lying" ? (width * 9 / 16).rounded(.up) + name : width * 1.5 }
+
+    static func row(_ p: Preferences, wide: Bool) -> CGFloat {
+        if p.posterStyle == "lying" {
+            switch p.posterSize {
+            case "small": return wide ? 232 : 180
+            case "large": return wide ? 336 : 264
+            default: return wide ? 284 : 220
+            }
+        }
+        switch p.posterSize {
         case "small": return wide ? 156 : 112
         case "large": return wide ? 236 : 164
         default: return wide ? 196 : 138
         }
     }
-    static func grid(_ size: String, wide: Bool) -> CGFloat {
-        switch size {
+    static func grid(_ p: Preferences, wide: Bool) -> CGFloat {
+        if p.posterStyle == "lying" {
+            switch p.posterSize {
+            case "small": return wide ? 220 : 150
+            case "large": return wide ? 350 : 300
+            default: return wide ? 280 : 160
+            }
+        }
+        switch p.posterSize {
         case "small": return wide ? 150 : 104
         case "large": return wide ? 270 : 165
         default: return wide ? 205 : 150
@@ -156,7 +188,7 @@ struct PosterGrid: View {
     let titles: [Title]
     var reachedEnd: () -> Void = {}
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: PosterSize.grid(app.preferences.posterSize, wide: width == .regular)), spacing: 14)], spacing: 14) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: PosterSize.grid(app.preferences, wide: width == .regular)), spacing: 14)], spacing: 14) {
             ForEach(titles) { t in
                 NavigationLink(value: t) { Poster(title: t) }.buttonStyle(Press())
                     .onAppear { if t.id == titles.last?.id { reachedEnd() } }

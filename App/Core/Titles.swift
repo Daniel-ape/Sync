@@ -186,3 +186,8 @@ struct Catalog {
         return f.date(from: String(text.prefix(19)))
     }
 }
+
+extension Title {
+    /// The picture for a lying poster. Search results often lack one, but it can be found from the IMDb number.
+    var wide: String? { background ?? (id.hasPrefix("tt") ? "https://images.metahub.space/background/medium/\(id)/img" : nil) }
+}

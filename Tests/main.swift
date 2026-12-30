@@ -303,6 +303,9 @@ check("imdb file", table.count == 36 && oldFilm?.rating == 7.8 && oldFilm?.votes
 check("imdb missing", IMDbData.find("tt0000009", in: table) == nil && IMDbData.find("kitsu:1", in: table) == nil && IMDbData.find("tt1", in: Data()) == nil)
 check("votes", [940, 145_200, 999_600, 1_300_000].map(IMDbData.short) == ["940", "145K", "1.0M", "1.3M"])
 check("gzip header", IMDbData.gzipStart(Data([0x1f, 0x8b, 8, 8, 0, 0, 0, 0, 0, 0, 97, 0] + [UInt8](repeating: 1, count: 20))) == 12 && IMDbData.gzipStart(Data("tconst".utf8)) == nil)
+let nightFilm = Title(id: "tt0063350", kind: .movie, name: "A")
+check("lying picture", nightFilm.wide?.contains("/background/medium/tt0063350/") == true && Title(id: "kitsu:1", kind: .series, name: "B").wide == nil)
+check("poster style in old settings", (try? JSONDecoder().decode(Preferences.self, from: Data("{}".utf8)))?.posterStyle == "standing")
 
 print("\(ok) klarade, \(bad) fel")
 exit(bad == 0 ? 0 : 1)

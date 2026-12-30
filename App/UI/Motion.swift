@@ -93,7 +93,7 @@ struct HomeSkeleton: View {
     @EnvironmentObject private var app: AppModel
     @State private var bright = false
     var body: some View {
-        let wide = width == .regular, size = PosterSize.row(app.preferences.posterSize, wide: wide)
+        let wide = width == .regular, size = PosterSize.row(app.preferences, wide: wide), tall = PosterSize.height(app.preferences, size)
         VStack(alignment: .leading, spacing: 26) {
             VStack(alignment: .leading, spacing: 12) {
                 block(wide ? 300 : 210, wide ? 54 : 40, 10)
@@ -104,7 +104,7 @@ struct HomeSkeleton: View {
             ForEach(0..<3, id: \.self) { _ in
                 VStack(alignment: .leading, spacing: 12) {
                     block(170, 20, 8).pageSides()
-                    HStack(spacing: 12) { ForEach(0..<10, id: \.self) { _ in block(size, size * 1.5, 12) } }
+                    HStack(spacing: 12) { ForEach(0..<10, id: \.self) { _ in block(size, tall, 12) } }
                         .fixedSize().pageSides()
                 }
             }

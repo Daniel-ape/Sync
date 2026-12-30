@@ -325,7 +325,8 @@ private struct LookSettings: View {
     var body: some View {
         Form {
             Section {
-                Picker("Posters", selection: $app.preferences.posterSize) { Text("Small").tag("small"); Text("Medium").tag("medium"); Text("Large").tag("large") }
+                Picker("Poster style", selection: $app.preferences.posterStyle) { Text("Portrait").tag("standing"); Text("Landscape").tag("lying") }
+                Picker("Poster size", selection: $app.preferences.posterSize) { Text("Small").tag("small"); Text("Medium").tag("medium"); Text("Large").tag("large") }
                 Picker("Screen rotation", selection: $app.preferences.rotation) { Text("Locked portrait").tag("portrait"); Text("Locked landscape").tag("landscape"); Text("Follows device").tag("free") }
                 Picker("Open app on", selection: $app.preferences.startPage) { ForEach(Page.allCases) { Text($0.name).tag($0.rawValue) } }
             } footer: { Text("Movies always play in landscape. On some iPad versions the system may still rotate the app.") }
