@@ -36,11 +36,11 @@ jobs:
               args="-demo $name -theme ${theme:-sync}"; [ "$name" = start ] && args=""
               case $name in player*)
                 xcrun simctl launch --terminate-running-process --console-pty "$2" app.spola.ios $args > vlc.txt 2>&1 & sleep 25
-                for n in $(seq 1 5); do
+                for n in $(seq 1 9); do
                   xcrun simctl io "$2" screenshot full.png > /dev/null 2>&1; sips -Z 900 -s format jpeg -s formatOptions 60 full.png --out p.jpg > /dev/null
                   echo "SHOT $1-$s-$n"; base64 -i p.jpg | fold -w 1000; echo "ENDSHOT"; sleep 6
                 done
-                echo "VLCLOG $s"; grep -E "CHAPTERS|PLAYER RESULT" vlc.txt; grep -viE "nw_|boringssl" vlc.txt | cut -c1-220 | head -60; echo "ENDVLC"
+                echo "VLCLOG $s"; grep -E "CHAPTERS|PLAYER RESULT" vlc.txt || echo "nothing said"; (grep -viE "nw_|boringssl" vlc.txt || true) | cut -c1-220 | head -60; echo "ENDVLC"
                 continue;;
               esac
               pid=$(xcrun simctl launch --terminate-running-process "$2" app.spola.ios $args | awk '{print $NF}') || true
