@@ -14,12 +14,16 @@ struct DetailView: View {
     @State private var forgetting = false
     @State private var restarting = false
     @State private var similar: [Title] = []
+    @State private var cast: [Person] = []
     @State private var ratings: [Rating] = []
     @Environment(\.horizontalSizeClass) private var width
 
     private var side: CGFloat { width == .regular ? 28 : 16 }
     private var title: Title { full ?? start }
+    /// A kids profile only opens titles that are known to suit it.
+    private var barred: Bool { app.profile.isKids && full.map { !KidsRule.allows($0) } ?? false }
     private var target: Target? {
+        if app.profile.isKids, full == nil || barred { return nil }
         if title.kind == .movie { return Target(title: title) }
         return full.flatMap { t in app.library.upNext(t).map { Target(title: t, episode: $0) } }
     }
@@ -49,7 +53,8 @@ struct DetailView: View {
                     problem
                 }
                 .padding(.horizontal, side).rise(1)
-                clips.rise(3)
+                if !cast.isEmpty { PeopleRow(people: cast).rise() }
+                if !app.profile.isKids { clips.rise(3) }
                 if !similar.isEmpty { PosterRow(heading: "More like this", titles: similar).rise() }
             }
             .padding(.bottom, 32)
@@ -57,9 +62,20 @@ struct DetailView: View {
         .movesDock()
         .ignoresSafeArea(edges: .top)
         .background(Theme.ink)
+        .overlay {
+            if barred {
+                Message(icon: "figure.and.child.holdinghands", heading: "Not in this profile", text: "This title is not marked as suitable for the whole family.")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.ink)
+            }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await load()
+        }
+        .task(id: "\(full == nil) \(app.hasTMDB)") {
+            guard let full, cast.isEmpty else { return }
+            let found = await app.people(full)
+            if !Task.isCancelled, !found.isEmpty { withAnimation(.easeOut(duration: 0.25)) { cast = found } }
         }
         .task(id: "\(full == nil) \(app.hasMDBList) \(app.imdbRound)") {
             guard let full else { return }
@@ -105,9 +121,9 @@ struct DetailView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(shown) { r in
-                        if r.source == "IMDb", let page = URL(string: "https://www.imdb.com/title/\(title.id)/") {
+                        if r.source == "IMDb", !app.profile.isKids, let page = URL(string: "https://www.imdb.com/title/\(title.id)/") {
                             Link(destination: page) { score(r, star: true) }.accessibilityHint("Opens IMDb")
-                        } else { score(r, star: false) }
+                        } else { score(r, star: r.source == "IMDb") }
                     }
                 }
             }
@@ -134,7 +150,8 @@ struct DetailView: View {
     @ViewBuilder private var people: some View {
         VStack(alignment: .leading, spacing: 8) {
             credit("Director", title.directors.prefix(3))
-            credit("Cast", title.cast.prefix(5))
+            // With pictures there is a row of its own further down.
+            if cast.isEmpty { credit("Cast", title.cast.prefix(5)) }
         }
     }
     @ViewBuilder private func credit(_ name: String, _ who: ArraySlice<String>) -> some View {

@@ -51,6 +51,7 @@ struct RootView: View {
             else {
                 tabs.id("\(app.profile.id) \(app.preferences.theme)").onAppear {
                     if opened != "\(app.profile.id)" { tab = Page(rawValue: app.preferences.startPage) ?? .home }
+                    if !Page.shown(app.profile).contains(tab) { tab = .home }
                     opened = "\(app.profile.id)"
                     visited = [tab]
                 }
@@ -92,7 +93,7 @@ struct RootView: View {
             // Every page runs full height under the floating dock. Only a soft shade keeps the clock readable.
             // Pages you have been to stay as you left them, instead of loading from the start again.
             ZStack {
-                ForEach(Page.allCases.filter { $0 == tab || visited.contains($0) }) { p in
+                ForEach(Page.shown(app.profile).filter { $0 == tab || visited.contains($0) }) { p in
                     page(p).opacity(p == tab ? 1 : 0).allowsHitTesting(p == tab).accessibilityHidden(p != tab).zIndex(p == tab ? 1 : 0)
                 }
             }
@@ -113,7 +114,7 @@ struct RootView: View {
             }
         } else {
             TabView(selection: Binding(get: { tab == .watching ? .home : tab }, set: { tab = $0 })) {
-                ForEach(Page.allCases.filter { $0 != .watching }) { p in page(p).tabItem { Label(p.name, systemImage: p.icon) }.tag(p) }
+                ForEach(Page.shown(app.profile).filter { $0 != .watching }) { p in page(p).tabItem { Label(p.name, systemImage: p.icon) }.tag(p) }
             }
         }
     }
@@ -132,6 +133,8 @@ struct RootView: View {
 
 enum Page: String, CaseIterable, Identifiable {
     case home, watching, explore, list, cloud, settings
+    /// Children get neither the cloud, which holds everything the grown-ups have, nor the settings.
+    static func shown(_ p: Profile) -> [Page] { allCases.filter { !p.isKids || ($0 != .cloud && $0 != .settings) } }
     var id: String { rawValue }
     var name: String { ["home": "Home", "watching": "Watching", "explore": "Explore", "list": "My list", "cloud": "Cloud", "settings": "Settings"][rawValue]! }
     /// Outlined normally, filled for the page you are on. The magnifying glass has no filled version.
@@ -216,7 +219,7 @@ private struct Dock: View {
         HStack(spacing: 4) {
             Button(action: switchProfile) { ProfileMark(profile: app.profile, size: 30).clipShape(Circle()).frame(width: 46, height: 44) }
                 .buttonStyle(Press()).accessibilityLabel("Switch profile, \(app.profile.name)")
-            ForEach(Page.allCases) { p in
+            ForEach(Page.shown(app.profile)) { p in
                 Button { withAnimation(.spring(response: 0.36, dampingFraction: 0.72)) { tab = p } } label: {
                     Image(systemName: tab == p ? p.chosenIcon : p.icon).font(.system(size: 17, weight: tab == p ? .bold : .semibold)).swapSymbol()
                         .foregroundStyle(Theme.paper.opacity(tab == p ? 1 : 0.75))
@@ -242,7 +245,7 @@ struct WatchingView: View {
     @EnvironmentObject private var app: AppModel
     @State private var resume: Target?
     var body: some View {
-        let items = app.library.continueWatching
+        let items = app.library.continueWatching.filter { app.allows($0.target.title) }
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
@@ -300,7 +303,23 @@ private struct DemoView: View {
                 }
             }
             .listStyle(.plain).background(Theme.ink)
-        case "player": PlayerDemo()
+        case "player": PlayerDemo(start: 105)
+        case "playerend": PlayerDemo(start: 365)
+        case "kids", "kidsfind":
+            Group {
+                if app.profile.isKids {
+                    if screen == "kids" { HomeView(openSettings: {}).overlay(alignment: .top) { if UIDevice.current.userInterfaceIdiom == .pad { Dock(tab: .constant(.home)) {} } } } else { ExploreView() }
+                } else { Color.black }
+            }
+            .onAppear { app.select(Profile(id: "kidsdemo", name: "Kid", color: 1, avatar: "panda", kids: true)) }
+        case "person":
+            NavigationStack {
+                PersonView(person: Person(id: "1", name: "Duane Jones", role: "Ben", photo: nil),
+                           page: PersonPage(about: "An example text for the build script. It is long enough to take up a few lines on the screen, so that the button for reading more has something to do. The real text comes from TMDB when it is connected.", facts: [("Born", "1937-04-11"), ("From", "New York City")], photo: nil, titles: [film]))
+            }
+        case "cast":
+            NavigationStack { ScrollView { PeopleRow(people: ["Duane Jones", "Judith O'Dea", "Karl Hardman", "Marilyn Eastman"].map { Person(id: $0, name: $0, role: "Role", photo: nil) }).padding(.top, 80) }.background(Theme.ink) }
+        case "editkids": ProfileScreen {}
         case "lying": HomeView(openSettings: {}).onAppear { app.preferences.posterStyle = "lying" }
         case "lyinglist": NavigationStack { ShelfView(shelf: .catalog("Top rated popular series", .series, .rated)) }.onAppear { app.preferences.posterStyle = "lying" }
         case "wide":
@@ -315,21 +334,20 @@ private struct DemoView: View {
 private struct PlayerDemo: View {
     @EnvironmentObject private var app: AppModel
     @State private var ready = false
-    private let film = Title(id: "tt1727587", kind: .movie, name: "Test")
+    let start: Double
+    private func target(_ n: Int) -> Target { Target(title: show, episode: Episode(season: 1, number: n, name: "Episode \(n)")) }
+    private let show = Title(id: "tt1727587", kind: .series, name: "Test")
     var body: some View {
         Group {
             if ready {
-                PlayerScreen(stream: Stream(url: "http://127.0.0.1:8099/clip.mkv", name: "Test"), native: false, target: Target(title: film), full: film, next: nil) { _ in }
+                PlayerScreen(stream: Stream(url: "http://127.0.0.1:8099/clip.mkv", name: "Test"), native: false, target: target(1), full: show, next: target(2)) { _ in ready = false }
             } else { Color.black }
         }
         .onAppear {
             app.preferences.subtitleLanguage = "eng"
             app.preferences.subtitleLift = 0
-            app.report(Target(title: film), position: 120, duration: 400, full: film)
+            app.report(target(1), position: start, duration: 400, full: show)
             ready = true
-        }
-        .task {
-            for lift in [14, 80] { try? await Task.sleep(nanoseconds: 45_000_000_000); app.preferences.subtitleLift = lift }
         }
     }
 }

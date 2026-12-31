@@ -1,1 +1,1 @@
-pin themes switch home-disney home-oled rows-oled rows-hulu detail-hulu detail-hbomax detail-paramount detail-netflix
+player playerend kids kidsfind person cast editkids

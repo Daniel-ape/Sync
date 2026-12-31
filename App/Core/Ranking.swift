@@ -105,6 +105,7 @@ struct Preferences: Codable, Equatable {
     var listOrder = "added"
     var searches: [String] = []
     var autoNext = true
+    var skipIntro = false
     var resume = true
     var skip = 10
     var speed = 1.0
@@ -139,7 +140,7 @@ struct Preferences: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         func read<T: Decodable>(_ key: CodingKeys, _ value: inout T) { if let v = try? c.decode(T.self, forKey: key) { value = v } }
         read(.maxHeight, &maxHeight); read(.minHeight, &minHeight); read(.maxGB, &maxGB); read(.hideCam, &hideCam); read(.hideHDR, &hideHDR)
-        read(.hideHEVC, &hideHEVC); read(.onlyCached, &onlyCached); read(.sortBy, &sortBy); read(.autoPlay, &autoPlay); read(.autoNext, &autoNext)
+        read(.hideHEVC, &hideHEVC); read(.onlyCached, &onlyCached); read(.sortBy, &sortBy); read(.autoPlay, &autoPlay); read(.autoNext, &autoNext); read(.skipIntro, &skipIntro)
         read(.resume, &resume); read(.skip, &skip); read(.speed, &speed); read(.audioLanguage, &audioLanguage); read(.externalPlayer, &externalPlayer)
         read(.subtitleLanguage, &subtitleLanguage); read(.autoSubtitles, &autoSubtitles); read(.subtitleSize, &subtitleSize); read(.subtitleLift, &subtitleLift)
         read(.theme, &theme); read(.posterSize, &posterSize); read(.posterStyle, &posterStyle); read(.startPage, &startPage); read(.hiddenRows, &hiddenRows); read(.homeRows, &homeRows); read(.prefetch, &prefetch); read(.listOrder, &listOrder); read(.searches, &searches); read(.rotation, &rotation)

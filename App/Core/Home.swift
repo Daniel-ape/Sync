@@ -220,3 +220,70 @@ extension AddonClient {
         }
     }
 }
+
+// MARK: People
+
+struct Person: Hashable, Identifiable {
+    var id: String
+    var name: String
+    var role: String?
+    var photo: String?
+}
+
+struct PersonPage {
+    var about: String?
+    var facts: [(String, String)]
+    var photo: String?
+    var titles: [Title]
+}
+
+extension TMDB {
+    /// Directors first, then the cast in order.
+    func people(_ title: Title) async throws -> [Person] {
+        var number = title.tmdb
+        if number == nil {
+            let found = try await get("find/\(title.id)?external_source=imdb_id")
+            number = found[title.kind == .movie ? "movie_results" : "tv_results"].array.first?["id"].string
+        }
+        guard let number else { return [] }
+        return TMDB.people(try await get(title.kind == .movie ? "movie/\(number)/credits" : "tv/\(number)/aggregate_credits"))
+    }
+
+    static func people(_ json: JSON) -> [Person] {
+        func person(_ p: JSON, _ role: String?) -> Person? {
+            guard let id = p["id"].string, let name = p["name"].string else { return nil }
+            return Person(id: id, name: name, role: role.flatMap { $0.isEmpty ? nil : $0 }, photo: p["profile_path"].string.map { "https://image.tmdb.org/t/p/w185" + $0 })
+        }
+        let makers = json["crew"].array.filter { $0["job"].string == "Director" }.prefix(2).compactMap { person($0, "Director") }
+        let cast = json["cast"].array.prefix(24).compactMap { person($0, $0["character"].string ?? $0["roles"].array.first?["character"].string) }
+        var seen = Set<String>()
+        return (makers + cast).filter { seen.insert($0.id).inserted }
+    }
+
+    func page(_ person: Person) async throws -> PersonPage {
+        let p = try await get("person/\(person.id)?append_to_response=combined_credits")
+        let titles = await withTaskGroup(of: (Int, Title?).self) { group in
+            for (i, item) in TMDB.work(p).enumerated() { group.addTask { (i, await self.title(item, nil)) } }
+            var all: [(Int, Title)] = []
+            for await (i, t) in group { if let t { all.append((i, t)) } }
+            return all.sorted { $0.0 < $1.0 }.map(\.1)
+        }
+        let facts = [("Born", p["birthday"].string), ("Died", p["deathday"].string), ("From", p["place_of_birth"].string)].compactMap { name, value in value.map { (name, $0) } }
+        return PersonPage(about: p["biography"].string.flatMap { $0.isEmpty ? nil : $0 }, facts: facts, photo: p["profile_path"].string.map { "https://image.tmdb.org/t/p/w342" + $0 }, titles: titles)
+    }
+
+    /// The best known work first. Talk shows and appearances as oneself are left out.
+    static func work(_ p: JSON) -> [JSON] {
+        let credits = p["combined_credits"], acts = p["known_for_department"].string == "Acting"
+        let crew = credits["crew"].array.filter { ["Director", "Creator", "Writer", "Screenplay"].contains($0["job"].string ?? "") }
+        let cast = credits["cast"].array.filter { c in
+            let role = (c["character"].string ?? "").lowercased()
+            let talk = c["genre_ids"].array.contains { [10763, 10764, 10767].contains($0.int ?? 0) }
+            return !talk && !role.hasPrefix("self") && !role.contains("himself") && !role.contains("herself")
+        }
+        var seen = Set<String>()
+        return (acts ? cast : crew + cast)
+            .filter { seen.insert(($0["media_type"].string ?? "") + ($0["id"].string ?? "")).inserted }
+            .sorted { ($0["vote_count"].int ?? 0) > ($1["vote_count"].int ?? 0) }.prefix(36).map { $0 }
+    }
+}

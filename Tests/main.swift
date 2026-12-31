@@ -356,6 +356,29 @@ _ = shelfLib.report(movieAgain, position: 300, duration: 6000, full: movieAgain.
 shelfLib.rewind(movieAgain)
 check("from the beginning", shelfLib.resumePoint(movieAgain) == nil && shelfLib.progress["tt78"] != nil)
 check("old library", (try? JSONDecoder().decode(Library.self, from: Data(#"{"watchlist":[],"watched":["tt1"],"progress":{}}"#.utf8)))?.watched == ["tt1"])
+// Chapters
+let named = [("Recap", 0.0, 40.0), ("Opening Credits", 40, 130), ("Chapter 3", 130, 1300), ("End Credits", 1300, 1400)].map { Chapter(name: $0.0, start: $0.1, end: $0.2) }
+let cut = Chapter.parts(named, duration: 1400)
+check("chapters", cut.count == 3 && cut[0].part == .recap && cut[1].part == .intro && cut[2].part == .credits)
+let scenes = [("The Opening of the Tomb", 100.0, 900.0), ("Operation", 0, 60), ("Red", 1000, 1100), ("Credits", 10, 40)].map { Chapter(name: $0.0, start: $0.1, end: $0.2) }
+check("scenes are not intros", Chapter.parts(scenes, duration: 1400).isEmpty)
+check("next episode", !NextUp.shows(1300, 1400, nil) && NextUp.shows(1361, 1400, nil) && NextUp.shows(1300, 1400, 1300) && NextUp.leaves(1300, 1400, 1300) == 1315 && NextUp.leaves(1395, 1400, nil) == 1398 && !NextUp.shows(290, 300, nil))
+// Kids
+func kidTest(_ genres: [String]) -> Bool { var t = Title(id: "tt5", kind: .movie, name: "K"); t.genres = genres; return KidsRule.allows(t) }
+check("kids", kidTest(["Animation", "Family"]) && !kidTest(["Animation", "Comedy"]) && !kidTest(["Family", "Horror"]) && !kidTest([]))
+check("old profile", (try? JSONDecoder().decode(Profile.self, from: Data(#"{"id":"a","name":"A","color":1}"#.utf8)))?.isKids == false)
+// People
+let peopleServer = Server { url in
+    if url.contains("/credits") { return (200, #"{"cast":[{"id":1,"name":"Ann","character":"Eve","profile_path":"/a.jpg"},{"id":2,"name":"Bo","character":""}],"crew":[{"id":3,"name":"Cy","job":"Director"},{"id":4,"name":"Di","job":"Editor"},{"id":1,"name":"Ann","job":"Director"}]}"#) }
+    if url.contains("/external_ids") { return (200, url.contains("/11/") ? #"{"imdb_id":"tt11"}"# : #"{"imdb_id":"tt12"}"#) }
+    return (200, #"{"name":"Ann","known_for_department":"Acting","birthday":"1970-01-01","biography":"","combined_credits":{"cast":[{"id":11,"media_type":"movie","title":"Small","vote_count":5},{"id":12,"media_type":"movie","title":"Big","vote_count":900},{"id":13,"media_type":"tv","name":"Talk","genre_ids":[10767],"vote_count":999},{"id":14,"media_type":"tv","name":"Me","character":"Self","vote_count":999},{"id":12,"media_type":"movie","title":"Big","vote_count":900}],"crew":[]}}"#)
+}
+var filmWithPeople = Title(id: "tt10", kind: .movie, name: "F")
+filmWithPeople.tmdb = "10"
+let faces = try await TMDB(key: "k", http: peopleServer.http).people(filmWithPeople)
+check("people", faces.map(\.name) == ["Cy", "Ann", "Bo"] && faces[1].role == "Director" && faces[2].role == nil)
+let annPage = try await TMDB(key: "k", http: peopleServer.http).page(faces[1])
+check("person", annPage.titles.map(\.name) == ["Big", "Small"] && annPage.about == nil && annPage.facts.count == 1)
 
 print("\(ok) klarade, \(bad) fel")
 exit(bad == 0 ? 0 : 1)

@@ -10,6 +10,8 @@ struct ExploreView: View {
     @State private var genre: String?
     @State private var lists: [Kind: [Title]] = [:]
     @State private var finished: Set<Kind> = []
+    /// How far the catalog has been read, per kind.
+    @State private var reads: [Kind: Int] = [:]
     @State private var loading = false
     @State private var error: String?
     @State private var path = NavigationPath()
@@ -100,7 +102,7 @@ struct ExploreView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 chip("All", nil)
-                ForEach(Catalog.genres.filter { $0 != "Animation" }, id: \.self) { chip($0, $0) }
+                ForEach((app.profile.isKids ? KidsRule.genres : Catalog.genres).filter { $0 != "Animation" }, id: \.self) { chip($0, $0) }
             }
             .padding(.horizontal, width == .regular ? 28 : 16)
         }
@@ -117,29 +119,37 @@ struct ExploreView: View {
     }
 
     private func reload() async {
-        let asked = key, text = query, genre = chosenGenre, animated = animated, catalog = app.catalog
+        let asked = key, text = query, genre = chosenGenre, animated = animated, model = app
         loading = true
         error = nil
         var new: [Kind: [Title]] = [:]
         var problem: String?
-        await withTaskGroup(of: (Kind, [Title]?, String?).self) { group in
+        var read: [Kind: Int] = [:]
+        await withTaskGroup(of: (Kind, [Title]?, Int, String?).self) { group in
             for kind in kinds {
                 group.addTask {
                     do {
-                        var found = text.isEmpty ? try await catalog.list(kind, .popular, genre: genre) : try await catalog.search(text, kind)
+                        if text.isEmpty {
+                            let page = try await model.browse(kind, genre: genre, skip: 0)
+                            return (kind, page.titles, page.read, nil)
+                        }
+                        var found = try await model.search(text, kind)
                         // Search results sometimes come without genres. Those are kept rather than guessed away.
-                        if animated && !text.isEmpty { found = found.filter { $0.genres.isEmpty || $0.genres.contains("Animation") } }
-                        return (kind, found, nil)
-                    } catch { return (kind, nil, error.localizedDescription) }
+                        if animated { found = found.filter { $0.genres.isEmpty || $0.genres.contains("Animation") } }
+                        return (kind, found, 0, nil)
+                    } catch { return (kind, nil, 0, error.localizedDescription) }
                 }
             }
-            for await (kind, found, trouble) in group { if let found { new[kind] = found } else { problem = trouble } }
+            for await (kind, found, count, trouble) in group { if let found { new[kind] = found; read[kind] = count } else { problem = trouble } }
         }
         guard asked == key, !Task.isCancelled else { return }
         lists = new
+        reads = read
         finished = text.isEmpty ? [] : Set(Kind.allCases)
         error = new.isEmpty ? problem : nil
         loading = false
+        // A narrow choice in a kids profile can leave so little that there is nothing to scroll.
+        if text.isEmpty, error == nil, titles.count < 12 { await more() }
     }
 
     private func more() async {
@@ -147,13 +157,19 @@ struct ExploreView: View {
         let asked = key
         loading = true
         for kind in kinds where !finished.contains(kind) {
-            let old = lists[kind] ?? []
-            // No answer is not the end of the list. The next scroll tries again.
-            guard let new = try? await app.catalog.list(kind, .popular, genre: chosenGenre, skip: old.count) else { continue }
-            guard asked == key else { return }
-            let have = Set(old.map(\.id)), fresh = new.filter { !have.contains($0.id) }
-            lists[kind] = old + fresh
-            if fresh.isEmpty { finished.insert(kind) }
+            // Some pages can be all hidden or already shown, so read a few until there is something new.
+            var added = 0
+            for _ in 0..<6 where added < 10 && !finished.contains(kind) {
+                let old = lists[kind] ?? [], from = reads[kind] ?? old.count
+                // No answer is not the end of the list. The next scroll tries again.
+                guard let page = try? await app.browse(kind, genre: chosenGenre, skip: from) else { break }
+                guard asked == key else { return }
+                let have = Set(old.map(\.id)), fresh = page.titles.filter { !have.contains($0.id) }
+                lists[kind] = old + fresh
+                reads[kind] = from + page.read
+                added += fresh.count
+                if page.read == 0 || (fresh.isEmpty && !app.profile.isKids) { finished.insert(kind) }
+            }
         }
         if asked == key { loading = false }
     }
@@ -165,7 +181,7 @@ struct ListView: View {
     @State private var unseen = false
     @State private var path = NavigationPath()
     private var titles: [Title] {
-        let list = app.library.watchlist.filter { (kind == nil || $0.kind == kind) && !(unseen && app.library.watched.contains($0.id)) }
+        let list = app.library.watchlist.filter { app.allows($0) && (kind == nil || $0.kind == kind) && !(unseen && app.library.watched.contains($0.id)) }
         return ListOrder.sort(list, app.preferences.listOrder)
     }
     var body: some View {

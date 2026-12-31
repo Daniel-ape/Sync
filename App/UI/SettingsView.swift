@@ -277,6 +277,7 @@ private struct PlaybackSettings: View {
                 Picker("When you tap Play", selection: $app.preferences.autoPlay) { Text("Show sources").tag(false); Text("Start best source").tag(true) }
                 Toggle("Resume where you left off", isOn: $app.preferences.resume)
                 Toggle("Play next episode automatically", isOn: $app.preferences.autoNext)
+                Toggle("Skip intros automatically", isOn: $app.preferences.skipIntro)
                 Toggle("Look for sources in advance", isOn: $app.preferences.prefetch)
             } footer: { Text("Looking in advance means the search starts when you open a movie or series, before you tap Play.") }
             Rows {

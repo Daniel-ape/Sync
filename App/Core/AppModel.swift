@@ -57,6 +57,9 @@ final class AppModel: ObservableObject {
 
     func isLocked(_ p: Profile) -> Bool { locked.contains(p.id) }
 
+    /// The grown-up whose PIN is asked for before a kids profile is changed.
+    var guardian: Profile? { profiles.first { !$0.isKids && isLocked($0) } }
+
     func setPin(_ code: String?, for p: Profile) {
         Secrets.write("pin." + p.id, code)
         if code == nil { locked.remove(p.id) } else { locked.insert(p.id) }
@@ -125,6 +128,10 @@ final class AppModel: ObservableObject {
     /// Titles like this one: from TMDB or Trakt when connected, otherwise by genre.
     func similar(_ title: Title) async -> [Title] {
         let movie = title.kind == .movie
+        if profile.isKids {
+            let pool = (try? await catalog.list(title.kind, .popular, genre: "Family")) ?? []
+            return Similar.pick(title, from: pool.filter(KidsRule.allows))
+        }
         if hasTMDB, let id = title.tmdb, let found = try? await tmdb?.titles((movie ? "movie/" : "tv/") + id + "/recommendations", title.kind), !found.isEmpty { return found }
         if trakt?.isConnected == true,
            let found = try? await titles(HomeEntry(name: "", origin: .trakt, path: (movie ? "movies/" : "shows/") + title.id + "/related", kind: title.kind)), !found.isEmpty { return found }
@@ -283,6 +290,46 @@ final class AppModel: ObservableObject {
         Task { await finder.search(target, self) }
     }
 
+    // MARK: What this profile may see
+
+    var homeRows: [HomeEntry] { profile.isKids ? KidsRule.rows : preferences.home }
+    func allows(_ title: Title) -> Bool { !profile.isKids || KidsRule.allows(title) }
+
+    /// One page of the popular list. `read` is how far the catalog has been read, which is more than what is shown when some of it is hidden.
+    func browse(_ kind: Kind, genre: String?, skip: Int) async throws -> (titles: [Title], read: Int) {
+        guard profile.isKids else {
+            let all = try await catalog.list(kind, .popular, genre: genre, skip: skip)
+            return (all, all.count)
+        }
+        let all = try await catalog.list(kind, .popular, genre: "Family", skip: skip)
+        return (all.filter { t in KidsRule.allows(t) && genre.map { t.genres.contains($0) } ?? true }, all.count)
+    }
+
+    func search(_ text: String, _ kind: Kind) async throws -> [Title] {
+        let found = try await catalog.search(text, kind)
+        guard profile.isKids else { return found }
+        // Search results often come without genres. Then the title itself has to tell.
+        var kept: [(Int, Title)] = []
+        await withTaskGroup(of: (Int, Title?).self) { group in
+            for (i, t) in found.prefix(20).enumerated() {
+                group.addTask { t.genres.isEmpty ? (i, try? await self.fullTitle(t)) : (i, t) }
+            }
+            for await (i, t) in group { if let t, KidsRule.allows(t) { kept.append((i, t)) } }
+        }
+        return kept.sorted { $0.0 < $1.0 }.map(\.1)
+    }
+
+    // MARK: People, from TMDB
+
+    func people(_ title: Title) async -> [Person] {
+        guard !profile.isKids, let client = tmdb else { return [] }
+        return (try? await client.people(title)) ?? []
+    }
+    func page(_ person: Person) async throws -> PersonPage {
+        guard let client = tmdb else { throw EngineError("TMDB is not connected") }
+        return try await client.page(person)
+    }
+
     // MARK: Rows on Home
 
     /// One page of a row. `have` is how many titles are already shown.
@@ -293,7 +340,9 @@ final class AppModel: ObservableObject {
             let parts = row.path.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
             guard let kind = row.kind, let list = Catalog.List(rawValue: parts[0]) else { return [] }
             let genre = list == .new ? String(Calendar.current.component(.year, from: Date())) : parts.count > 1 && !parts[1].isEmpty ? parts[1] : nil
-            return try await catalog.list(kind, list, genre: genre, skip: have).filter { $0.kind == kind }
+            // A kids profile hides some of every page, so there the pages are counted instead of the titles.
+            let found = try await catalog.list(kind, list, genre: genre, skip: profile.isKids ? (page - 1) * 50 : have).filter { $0.kind == kind }
+            return found.filter(allows)
         case .trakt:
             guard let client = try await traktClient() else { throw EngineError("Trakt is not connected") }
             return try await client.titles(TraktCatalog(path: row.path, name: row.name, kind: row.kind), page: page)

@@ -120,6 +120,8 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     @Published var subtitles: [Track] = []
     @Published var audioID = -1
     @Published var subtitleID = -1
+    /// Intro, recap and credits, when the file has chapters that say so.
+    @Published private(set) var parts: [(part: Chapter.Part, chapter: Chapter)] = []
     /// What the person asked for. VLC reports late, so the button follows this and not VLC.
     @Published private(set) var wantsPlay = true
     private(set) var player: VLCMediaPlayer
@@ -312,6 +314,21 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         subtitles = tracks(player.videoSubTitlesNames, player.videoSubTitlesIndexes)
         audioID = Int(player.currentAudioTrackIndex)
         subtitleID = Int(player.currentVideoSubTitleIndex)
+        if parts.isEmpty { readChapters() }
+    }
+
+    private func readChapters() {
+        func seconds(_ value: Any?) -> Double? { (value as? NSNumber).map { $0.doubleValue / 1000 } }
+        let all = player.chapterDescriptions(ofTitle: max(player.currentTitleIndex, 0)).compactMap { $0 as? [AnyHashable: Any] }
+        var chapters: [Chapter] = []
+        for (i, c) in all.enumerated() {
+            guard let start = seconds(c[VLCChapterDescriptionTimeOffset]) else { continue }
+            // The length is sometimes missing. Then the chapter lasts until the next one.
+            var end = start + (seconds(c[VLCChapterDescriptionDuration]) ?? 0)
+            if end <= start { end = i + 1 < all.count ? seconds(all[i + 1][VLCChapterDescriptionTimeOffset]) ?? duration : duration }
+            chapters.append(Chapter(name: c[VLCChapterDescriptionName] as? String ?? "", start: start, end: end))
+        }
+        parts = Chapter.parts(chapters, duration: duration)
     }
 
     func mediaPlayerStateChanged(_ aNotification: Notification) {
@@ -390,6 +407,11 @@ private struct VLCPlayerScreen: View {
     @State private var prepared = false
     @State private var locked = false
     @State private var boosting = false
+    /// Where the film was when the card for the next episode appeared.
+    @State private var cardFrom: Double?
+    /// The person wants to see the credits.
+    @State private var staying = false
+    @State private var skipped: Set<Double> = []
 
     init(stream: Stream, target: Target, full: Title, next: Target?, previous: Target?, subtitleSize: Int, lift: Int, finish: @escaping (PlayerResult) -> Void) {
         let screen = UIScreen.main.nativeBounds.size
@@ -403,7 +425,44 @@ private struct VLCPlayerScreen: View {
     }
     private var skip: Double { Double(app.preferences.skip) }
 
-    private var nearEnd: Bool { next != nil && model.duration > 300 && model.duration - model.time < 40 }
+    private var credits: Double? { model.parts.first { $0.part == .credits }?.chapter.start }
+    private var nearEnd: Bool { next != nil && NextUp.shows(model.time, model.duration, credits) }
+    private var goesOn: Bool { app.preferences.autoNext && !model.sleepAtEnd && !staying }
+    /// The intro or recap that is playing now. Films are left alone, their chapters are scenes.
+    private var opening: (part: Chapter.Part, chapter: Chapter)? {
+        guard target.episode != nil || !target.isCatalog else { return nil }
+        return model.parts.first { $0.part != .credits && model.time >= $0.chapter.start && model.time < $0.chapter.end - 2 }
+    }
+
+    /// Runs on every tick: skips the intro when asked to, and goes on to the next episode.
+    private func follow(_ now: Double) {
+        if app.preferences.skipIntro, model.phase == .playing, let opening, skipped.insert(opening.chapter.start).inserted { model.seek(opening.chapter.end) }
+        guard nearEnd else { if cardFrom != nil { cardFrom = nil }; return }
+        guard let from = cardFrom else { cardFrom = now; return }
+        if goesOn, model.wantsPlay, scrub == nil, panel == nil, now >= NextUp.leaves(from, model.duration, credits) { leave(.next) }
+    }
+
+    private func nextCard(_ next: Target) -> some View {
+        let from = cardFrom ?? model.time, end = NextUp.leaves(from, model.duration, credits)
+        let left = max(0, Int((end - model.time).rounded(.up)))
+        return HStack(spacing: 14) {
+            Color.clear.frame(width: 128, height: 72)
+                .background { ZStack { Theme.panel; Picture(address: next.episode?.thumbnail ?? next.title.background, pixels: 400) } }
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(goesOn ? "Next episode in \(left)" : "Next episode").font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(Color.white.opacity(0.75))
+                Text(next.label).font(.subheadline.weight(.bold)).lineLimit(1)
+                HStack(spacing: 8) {
+                    Button { leave(.next) } label: { Label("Play now", systemImage: "play.fill").font(.footnote.weight(.bold)).padding(.horizontal, 14).frame(minHeight: 36).foregroundStyle(Theme.on).background(Theme.fill, in: Capsule()) }
+                    if goesOn { Button { withAnimation(.easeOut(duration: 0.2)) { staying = true } } label: { Text("Watch credits").font(.footnote.weight(.semibold)).padding(.horizontal, 12).frame(minHeight: 36).background(Color.white.opacity(0.16), in: Capsule()) } }
+                }
+                .buttonStyle(Press())
+            }
+        }
+        .padding(10)
+        .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 18, style: .continuous)).hairline(18)
+        .frame(maxWidth: 420)
+    }
 
     var body: some View {
         ZStack {
@@ -417,9 +476,16 @@ private struct VLCPlayerScreen: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 24).allowsHitTesting(false)
             }
             if nearEnd, !locked {
-                Button { leave(.next) } label: { Label("Next episode", systemImage: "forward.end.fill").font(.headline).padding(.horizontal, 18).frame(minHeight: 48).foregroundStyle(Theme.on).liquidGlass(in: Capsule(), tint: Theme.fill) }
+                Group { if let next { nextCard(next) } }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(.trailing, 24).padding(.bottom, controls ? 160 : 28)
+            } else if let opening, !locked {
+                Button { model.seek(opening.chapter.end); showControls() } label: {
+                    Label(opening.part == .recap ? "Skip recap" : "Skip intro", systemImage: "forward.fill").font(.headline).padding(.horizontal, 20).frame(minHeight: 48).foregroundStyle(Theme.on).background(Theme.fill, in: Capsule())
+                }
+                .buttonStyle(Press())
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .padding(.trailing, 24).padding(.bottom, controls ? 160 : 28)
             }
         }
         .foregroundStyle(.white)
@@ -436,13 +502,16 @@ private struct VLCPlayerScreen: View {
                 showControls()
                 app.scrobble(.start, target, position: model.time, duration: model.duration)
             case .paused: save(); app.scrobble(.pause, target, position: model.time, duration: model.duration)
-            case .ended: leave(app.preferences.autoNext && !model.sleepAtEnd && next != nil ? .next : .closed)
+            case .ended: leave(goesOn && next != nil ? .next : .closed)
             case .failed: leave(.failed("The file could not be played. Try another source."))
             case .loading: break
             }
         }
         .onChange(of: app.preferences.subtitleLift) { model.moveSubtitles($0) }
-        .onChange(of: model.time) { now in if abs(now - saved) > 15 { save() } }
+        .onChange(of: model.time) { now in
+            if abs(now - saved) > 15 { save() }
+            follow(now)
+        }
         .onChange(of: scene) { phase in if phase == .background { save(); if model.wantsPlay { model.pause() } } }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { note in
             // A call or an alarm pauses the film.

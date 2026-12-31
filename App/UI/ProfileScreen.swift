@@ -31,7 +31,19 @@ struct ProfileScreen: View {
     @State private var asking: Ask?
     /// What was asked for, once the code has been right.
     @State private var passed: Ask?
-    private struct Ask: Identifiable { var profile: Profile; var edit: Bool; var id: String { profile.id + "\(edit)" } }
+    private struct Ask: Identifiable {
+        var profile: Profile
+        var edit: Bool
+        /// Whose code is asked for. A grown-up's when a kids profile is to be changed.
+        var by: Profile
+        var id: String { profile.id + "\(edit)" }
+    }
+    private func edit(_ p: Profile, new: Bool = false) {
+        let children = p.isKids || (new && app.profiles.contains(where: \.isKids))
+        if children, let guardian = app.guardian { asking = Ask(profile: p, edit: true, by: guardian) }
+        else if app.isLocked(p) { asking = Ask(profile: p, edit: true, by: p) }
+        else { editing = p }
+    }
     let done: () -> Void
 
     var body: some View {
@@ -54,12 +66,13 @@ struct ProfileScreen: View {
                     }
                     ForEach(app.profiles) { p in
                         HStack(spacing: 12) {
-                            Button { if app.isLocked(p) { asking = Ask(profile: p, edit: false) } else { app.select(p); done() } } label: {
+                            Button { if app.isLocked(p) { asking = Ask(profile: p, edit: false, by: p) } else { app.select(p); done() } } label: {
                                 HStack(spacing: 18) {
                                     ProfileMark(profile: p, size: 84).clipShape(Circle())
                                         .overlay { Circle().strokeBorder(Theme.paper.opacity(p.id == app.profile.id ? 1 : 0), lineWidth: 3) }
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(p.name).font(.title2.weight(.bold)).foregroundStyle(Theme.paper).lineLimit(1)
+                                        if p.isKids { Text("Kids").font(.caption.weight(.bold)).foregroundStyle(Theme.on).padding(.horizontal, 9).padding(.vertical, 3).background(Theme.fill, in: Capsule()) }
                                         if p.id == app.profile.id { Text("Watching now").font(.subheadline).foregroundStyle(Theme.dim) }
                                     }
                                     Spacer(minLength: 0)
@@ -68,11 +81,11 @@ struct ProfileScreen: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(Press())
-                            Button { if app.isLocked(p) { asking = Ask(profile: p, edit: true) } else { editing = p } } label: { Image(systemName: "pencil").font(.headline).foregroundStyle(Theme.paper).frame(width: 46, height: 46).liquidGlass(in: Circle()) }
+                            Button { edit(p) } label: { Image(systemName: "pencil").font(.headline).foregroundStyle(Theme.paper).frame(width: 46, height: 46).liquidGlass(in: Circle()) }
                                 .buttonStyle(Press()).accessibilityLabel("Edit \(p.name)")
                         }
                     }
-                    Button { editing = Profile(id: UUID().uuidString, name: "", color: app.profiles.count) } label: {
+                    Button { edit(Profile(id: UUID().uuidString, name: "", color: app.profiles.count), new: true) } label: {
                         HStack(spacing: 18) {
                             Image(systemName: "plus").font(.title.weight(.semibold)).frame(width: 84, height: 84).liquidGlass(in: Circle())
                             Text("New profile").font(.title3.weight(.semibold))
@@ -96,7 +109,7 @@ struct ProfileScreen: View {
             guard let ask = passed else { return }
             passed = nil
             if ask.edit { editing = ask.profile } else { app.select(ask.profile); done() }
-        }) { ask in PinView(profile: ask.profile, purpose: .open) { ok in passed = ok ? ask : nil; asking = nil } }
+        }) { ask in PinView(profile: ask.by, purpose: .open) { ok in passed = ok ? ask : nil; asking = nil } }
     }
 }
 
@@ -112,6 +125,12 @@ private struct ProfileEditor: View {
                     HStack { Spacer(); ProfileMark(profile: profile, size: 120); Spacer() }.listRowBackground(Color.clear)
                 }
                 Rows("Name") { TextField("Name", text: $profile.name) }
+                if profile.id != Profile.first.id {
+                    Rows { Toggle("Kids profile", isOn: Binding(get: { profile.isKids }, set: { profile.kids = $0 ? true : nil })) }
+                    footer: { Text(profile.isKids && app.guardian == nil
+                                   ? "Shows only family titles, without Cloud and Settings. Set a PIN on your own profile too, otherwise children can switch to it."
+                                   : "Shows only family titles, without Cloud and Settings. Goes by genre, not by age limit.") }
+                }
                 Rows("Picture") {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 12)], spacing: 12) {
                         ForEach(ProfileMark.avatars, id: \.id) { a in

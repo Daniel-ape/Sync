@@ -22,10 +22,10 @@ struct HomeView: View {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if width == .regular { WideHero(titles: featured) }
                     else if let first = featured.first { Hero(title: first) }
-                    if app.services.isEmpty && !loaded.isEmpty { setup }
+                    if app.services.isEmpty && !loaded.isEmpty && !app.profile.isKids { setup }
                     if finished || !loaded.isEmpty {
                         if featured.isEmpty { Color.clear.frame(height: 90) }
-                        ForEach(app.preferences.home) { row($0) }
+                        ForEach(app.homeRows) { row($0) }
                     }
                     if loaded.isEmpty {
                         if let error {
@@ -34,7 +34,7 @@ struct HomeView: View {
                             HomeSkeleton().transition(.opacity)
                         }
                     }
-                    if finished || !loaded.isEmpty {
+                    if (finished || !loaded.isEmpty) && !app.profile.isKids {
                         Button { editing = true } label: { Label("Customize Home", systemImage: "slider.horizontal.3") }
                             .buttonStyle(MainButton(filled: false)).frame(maxWidth: 340).frame(maxWidth: .infinity).padding(.top, loaded.isEmpty ? 160 : 8)
                     }
@@ -69,15 +69,15 @@ struct HomeView: View {
         if entry.origin != .library {
             PosterRow(heading: entry.name, titles: Array((loaded[entry.id] ?? []).prefix(30)), shelf: entry)
         } else if entry.path == "continue" {
-            ContinueRow(heading: entry.name, items: app.library.continueWatching.filter { $0.target.title.kind == entry.kind }) { resume = $0 }
+            ContinueRow(heading: entry.name, items: app.library.continueWatching.filter { $0.target.title.kind == entry.kind && app.allows($0.target.title) }) { resume = $0 }
         } else {
-            PosterRow(heading: entry.name, titles: Array(app.library.watchlist.prefix(20)))
+            PosterRow(heading: entry.name, titles: Array(app.library.watchlist.filter(app.allows).prefix(20)))
         }
     }
 
     /// Films and series from the top rows, taking turns. The ordinary catalog first, since it has text and logos.
     private var featured: [Title] {
-        let home = app.preferences.home, entries = home.filter { $0.origin == .catalog } + home.filter { $0.origin != .catalog }
+        let home = app.homeRows, entries = home.filter { $0.origin == .catalog } + home.filter { $0.origin != .catalog }
         let lists = Kind.allCases.reversed().map { kind in
             entries.lazy.map { (loaded[$0.id] ?? []).filter { $0.kind == kind && $0.background != nil }.prefix(3) }.first { !$0.isEmpty } ?? []
         }
@@ -102,7 +102,7 @@ struct HomeView: View {
         .pageSides()
     }
 
-    private var key: String { ([app.profile.id, "\(app.trakt?.isConnected == true)", "\(app.hasTMDB)"] + app.preferences.home.map(\.id)).joined(separator: " ") }
+    private var key: String { ([app.profile.id, "\(app.trakt?.isConnected == true)", "\(app.hasTMDB)"] + app.homeRows.map(\.id)).joined(separator: " ") }
 
     /// Fills the rows that are still empty, or all of them when asked to start again.
     private func load(again: Bool) async {
@@ -110,7 +110,7 @@ struct HomeView: View {
         error = nil
         finished = false
         let model = app
-        let wanted = app.preferences.home.filter { app.reaches($0) && (again || loaded[$0.id] == nil) }
+        let wanted = app.homeRows.filter { app.reaches($0) && (again || loaded[$0.id] == nil) }
         var problem: String?
         // Three at a time: the catalog drops requests when everything is asked for at once.
         for start in stride(from: 0, to: wanted.count, by: 3) {

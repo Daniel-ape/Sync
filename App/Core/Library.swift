@@ -15,6 +15,9 @@ struct Profile: Codable, Identifiable, Equatable {
     var color: Int
     /// Name of a drawn picture. Without one the first letter is shown.
     var avatar: String? = nil
+    /// Shows only what suits children, and no settings.
+    var kids: Bool? = nil
+    var isKids: Bool { kids == true }
     static let first = Profile(id: "main", name: "Me", color: 0)
 }
 
