@@ -26,7 +26,7 @@ jobs:
             || { grep -E "error:|fatal" sim.log | sort -u | head -40; tail -20 sim.log; exit 1; }
           app=$(ls -d sim/Build/Products/Debug-iphonesimulator/Spola.app)
           python3 .github/test/serve.py > /dev/null 2>&1 &
-          for d in "ipad $pad" "iphone $phone"; do
+          for d in "ipad $pad"; do
             set -- $d
             [ -n "${2:-}" ] || continue
             xcrun simctl boot "$2"; xcrun simctl bootstatus "$2" -b > /dev/null
@@ -36,11 +36,11 @@ jobs:
               args="-demo $name -theme ${theme:-sync}"; [ "$name" = start ] && args=""
               case $name in player*)
                 xcrun simctl launch --terminate-running-process --console-pty "$2" app.spola.ios $args > vlc.txt 2>&1 & sleep 25
-                for n in $(seq 1 14); do
+                for n in $(seq 1 5); do
                   xcrun simctl io "$2" screenshot full.png > /dev/null 2>&1; sips -Z 900 -s format jpeg -s formatOptions 60 full.png --out p.jpg > /dev/null
                   echo "SHOT $1-$s-$n"; base64 -i p.jpg | fold -w 1000; echo "ENDSHOT"; sleep 6
                 done
-                echo "VLCLOG $s"; grep -viE "nw_|boringssl" vlc.txt | cut -c1-220 | head -60; echo "ENDVLC"
+                echo "VLCLOG $s"; grep -E "CHAPTERS|PLAYER RESULT" vlc.txt; grep -viE "nw_|boringssl" vlc.txt | cut -c1-220 | head -60; echo "ENDVLC"
                 continue;;
               esac
               pid=$(xcrun simctl launch --terminate-running-process "$2" app.spola.ios $args | awk '{print $NF}') || true

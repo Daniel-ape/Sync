@@ -329,6 +329,7 @@ final class VLCModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             chapters.append(Chapter(name: c[VLCChapterDescriptionName] as? String ?? "", start: start, end: end))
         }
         parts = Chapter.parts(chapters, duration: duration)
+        if UserDefaults.standard.string(forKey: "demo") != nil { print("CHAPTERS title \(player.currentTitleIndex) raw \(all.count) duration \(duration) read \(chapters.count) parts \(parts.map { "\($0.part) \($0.chapter.start)-\($0.chapter.end)" })") }
     }
 
     func mediaPlayerStateChanged(_ aNotification: Notification) {

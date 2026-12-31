@@ -365,7 +365,7 @@ check("scenes are not intros", Chapter.parts(scenes, duration: 1400).isEmpty)
 check("next episode", !NextUp.shows(1300, 1400, nil) && NextUp.shows(1361, 1400, nil) && NextUp.shows(1300, 1400, 1300) && NextUp.leaves(1300, 1400, 1300) == 1315 && NextUp.leaves(1395, 1400, nil) == 1398 && !NextUp.shows(290, 300, nil))
 // Kids
 func kidTest(_ genres: [String]) -> Bool { var t = Title(id: "tt5", kind: .movie, name: "K"); t.genres = genres; return KidsRule.allows(t) }
-check("kids", kidTest(["Animation", "Family"]) && !kidTest(["Animation", "Comedy"]) && !kidTest(["Family", "Horror"]) && !kidTest([]))
+check("kids", kidTest(["Animation", "Family"]) && !kidTest(["Animation", "Comedy"]) && !kidTest(["Family", "Comedy", "Horror"]) && !kidTest(["Drama", "Family"]) && !kidTest([]))
 check("old profile", (try? JSONDecoder().decode(Profile.self, from: Data(#"{"id":"a","name":"A","color":1}"#.utf8)))?.isKids == false)
 // People
 let peopleServer = Server { url in

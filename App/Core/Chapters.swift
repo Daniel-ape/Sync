@@ -44,7 +44,9 @@ enum NextUp {
 /// What a kids profile may see. The open catalog has no age limits, only genres, so this is deliberately strict.
 enum KidsRule {
     static let never: Set<String> = ["Horror", "Thriller", "Crime", "War", "Adult", "Reality-TV", "Talk-Show", "News"]
-    static func allows(_ t: Title) -> Bool { t.genres.contains("Family") && never.isDisjoint(with: t.genres) }
+    /// Family dramas for grown-ups also carry the word Family, so one of these has to be there too.
+    static let playful: Set<String> = ["Animation", "Adventure", "Comedy", "Fantasy", "Musical", "Sci-Fi"]
+    static func allows(_ t: Title) -> Bool { t.genres.contains("Family") && !playful.isDisjoint(with: t.genres) && never.isDisjoint(with: t.genres) }
     static let genres = ["Adventure", "Animation", "Comedy", "Fantasy", "Sci-Fi"]
     static let rows = HomeEntry.library + [
         .catalog("Family movies", .movie, .popular, "Family"), .catalog("Family series", .series, .popular, "Family"),

@@ -303,8 +303,9 @@ private struct DemoView: View {
                 }
             }
             .listStyle(.plain).background(Theme.ink)
-        case "player": PlayerDemo(start: 105)
-        case "playerend": PlayerDemo(start: 365)
+        case "player": PlayerDemo(start: 105, auto: true)
+        case "playerend": PlayerDemo(start: 330, auto: false)
+        case "playernext": PlayerDemo(start: 330, auto: true)
         case "kids", "kidsfind":
             Group {
                 if app.profile.isKids {
@@ -335,17 +336,19 @@ private struct PlayerDemo: View {
     @EnvironmentObject private var app: AppModel
     @State private var ready = false
     let start: Double
+    let auto: Bool
     private func target(_ n: Int) -> Target { Target(title: show, episode: Episode(season: 1, number: n, name: "Episode \(n)")) }
     private let show = Title(id: "tt1727587", kind: .series, name: "Test")
     var body: some View {
         Group {
             if ready {
-                PlayerScreen(stream: Stream(url: "http://127.0.0.1:8099/clip.mkv", name: "Test"), native: false, target: target(1), full: show, next: target(2)) { _ in ready = false }
+                PlayerScreen(stream: Stream(url: "http://127.0.0.1:8099/clip.mkv", name: "Test"), native: false, target: target(1), full: show, next: target(2)) { result in print("PLAYER RESULT \(result) position \(app.library.watched) \(String(describing: app.library.upNext(show)?.number))"); ready = false }
             } else { Color.black }
         }
         .onAppear {
             app.preferences.subtitleLanguage = "eng"
             app.preferences.subtitleLift = 0
+            app.preferences.autoNext = auto
             app.report(target(1), position: start, duration: 400, full: show)
             ready = true
         }
